@@ -7,6 +7,19 @@ cd app && npm ci && npm run build
 cd server && npm ci && npm run build
 ```
 
+### 贴纸推理资源（构建前必须先准备）
+
+贴纸墙依赖浏览器本地分割模型，构建前需把 ONNX 运行时与模型放进 `app/public/`，否则页面能打开但贴纸功能不可用：
+
+```bash
+cd app
+npm run prepare:ort        # 复制 ONNX Runtime 的 wasm/mjs 到 public/ort/
+npm run fetch:models       # 从 hf-mirror 下载 slimSAM-77（约 34 MB）到 public/models/
+npm run build              # Vite 会把 public/ 整体复制进 dist/
+```
+
+两个目录都在 `.gitignore` 中，不会提交；服务器上只需上传构建后的 `app/dist/`（其中已含 `ort/` 与 `models/`）。首次访问时浏览器会下载约 35 MB 资源，建议为 `/ort/` 与 `/models/` 开启 gzip/brotli，并设置较长缓存时间（文件名不含哈希，更新模型后需调整缓存或加版本目录）。
+
 上传 `app/dist/` 到服务器 `/var/www/privateoscar/`，上传后端源码、`package.json`、锁文件、`prisma/` 与编译后的 `dist/` 到 `/opt/privateoscar-api/`。不要上传本地 SQLite 测试库或测试图片。
 
 ## 2. 准备数据目录和账号
@@ -36,15 +49,21 @@ npm prune --omit=dev
 
 参考 `nginx.conf.example`：静态页面继续由 Nginx 托管，`/api/community/` 转发到后端，原有四条豆瓣代理保持不变。单张 JPEG 限制为 25 MB，Nginx 的 multipart 请求体限制设为 27 MB。
 
+贴纸墙还需要：
+
+- 确认 `.wasm` 返回 `Content-Type: application/wasm`（新版 Nginx 的 mime.types 已包含；旧版需在 `http` 或 `server` 块显式声明 `types { application/wasm wasm; }`）。
+- 不要为 `/ort/` 或全站开启 `Cross-Origin-Opener-Policy` / `Cross-Origin-Embedder-Policy`。单线程 WASM 是默认路径，强制隔离头会牵动第三方豆瓣图片的 CORP，且多线程实测不可用。
+- 贴纸 PNG 单张上限 8 MB、贴纸画 JPEG 上限 12 MB；如需调整，同步修改 `app/src/shared/sticker.ts` 与 `server/src/stickers.ts` 中的限制。
+
 测试阶段可以使用 IP + HTTP；正式开放注册、上传和点赞前应配置域名与 HTTPS，并保持 `COOKIE_SECURE=true`。
 
 ## 5. 更新顺序
 
 1. 备份数据库和上传目录。
-2. 构建并上传前端、后端和新的 Prisma migration。
+2. 构建并上传前端（含 `public/ort/`、`public/models/`）、后端和新的 Prisma migration。
 3. 执行 `npx prisma migrate deploy`。
 4. 重启 `privateoscar-api`。
-5. 检查 `/api/community/health`、上传、点赞和统计页面。
+5. 检查 `/api/community/health`、海报/贴纸上传、点赞、贴纸库与统计页面。
 
 ## 6. 备份
 

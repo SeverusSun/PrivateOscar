@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "prepare:ort": "node scripts/prepare-ort.mjs",
     "predev": "npm run prepare:ort",
-    "prebuild": "npm run prepare:ort"
+    "prebuild": "npm run prepare:ort",
+    "fetch:models": "node scripts/fetch-models.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",

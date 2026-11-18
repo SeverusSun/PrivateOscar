@@ -146,7 +146,7 @@ export default function AboutSection() {
         <div className="flex gap-3">
           <UsersRound className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
           <div>
-            <b>人人奥斯卡</b>：主动上传海报、筛选与点赞，查看每个奥斯卡奖项及每个 Top 类别的评选前十名。
+            <b>人人奥斯卡</b>：主动上传海报与贴纸画、筛选与点赞，在贴纸库检索并补充关联电影与 tag；查看每个奥斯卡奖项及每个 Top 类别的评选前十名。
           </div>
         </div>
       </CollapsibleCard>
@@ -161,6 +161,7 @@ export default function AboutSection() {
         <p>· 本站默认本地优先：影库、评选进度和海报设置仅保存在浏览器 localStorage，不会自动上传。</p>
         <p>· 只有在导出后主动点击「将海报上传网站」并确认，用户名、海报、评选结果及颁奖词才会公开到「人人奥斯卡」；豆瓣 UID 不公开展示。</p>
         <p>· 上传、覆盖、点赞和删除需要网站账号。可在「人人奥斯卡 → 海报展示 → 我的」中删除自己的公开评选。</p>
+        <p>· 贴纸在浏览器本地完成分割与导出，上传前截图、蒙版与画布不会离开设备。只有主动上传的透明 PNG 贴纸、JPEG 贴纸画、关联电影与 tag 会公开；登录用户的关联修改会记录贡献者。</p>
         <p>· 同步数据来自豆瓣公开接口，仅包含你账户公开的书影音档案信息。</p>
         <p>· 清除浏览器缓存或点击「同步」页的「清空同步数据」将删除本地数据，但不会删除已主动上传的数据。</p>
       </CollapsibleCard>
@@ -173,6 +174,7 @@ export default function AboutSection() {
         onToggle={toggle}
       >
         <p>· 海报导出基于 html-to-image，在浏览器端完成图片渲染，无需后端。</p>
+        <p>· 贴纸分割使用随站点发布的 ONNX 模型（slimSAM），优先 WebGPU、回退单线程 WASM，全部推理在浏览器内完成。</p>
         <p>· 人物照片来自豆瓣演职员公开数据。</p>
       </CollapsibleCard>
 

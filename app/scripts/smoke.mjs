@@ -74,6 +74,10 @@ try {
 
   await send('Runtime.enable')
   await send('Log.enable')
+  if (process.env.VIEWPORT) {
+    const [width, height] = process.env.VIEWPORT.split('x').map(Number)
+    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true })
+  }
   await new Promise((resolve) => setTimeout(resolve, waitMs))
   const result = await send('Runtime.evaluate', {
     expression,
