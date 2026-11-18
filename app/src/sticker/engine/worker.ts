@@ -67,7 +67,19 @@ type EncodedImageState = {
 }
 
 let loaded: Loaded | null = null
-let encoded: EncodedImageState | null = null
+// 每张图的 embedding ≈ 8MB，保留最近 3 张，切图时不用重新编码。
+const ENCODED_CACHE_LIMIT = 3
+const encodedCache = new Map<string, EncodedImageState>()
+
+function rememberEncoded(state: EncodedImageState) {
+  encodedCache.delete(state.imageId)
+  encodedCache.set(state.imageId, state)
+  while (encodedCache.size > ENCODED_CACHE_LIMIT) {
+    const oldest = encodedCache.keys().next().value
+    if (oldest === undefined) break
+    encodedCache.delete(oldest)
+  }
+}
 
 function send(message: EngineResponse, transfer?: Transferable[]) {
   scope.postMessage(message, transfer)
@@ -127,7 +139,7 @@ async function encodeImage(imageId: string, image: ImageBitmap): Promise<Encoded
   const inputs = await engine.processor(raw)
   const embeddings = await engine.model.get_image_embeddings({ pixel_values: inputs.pixel_values })
 
-  encoded = {
+  rememberEncoded({
     imageId,
     width: image.width,
     height: image.height,
@@ -135,7 +147,7 @@ async function encodeImage(imageId: string, image: ImageBitmap): Promise<Encoded
     reshapedInputSizes: inputs.reshaped_input_sizes,
     embeddings: embeddings.image_embeddings,
     positionalEmbeddings: embeddings.image_positional_embeddings,
-  }
+  })
 
   return {
     imageId,
@@ -151,7 +163,8 @@ async function segment(
   points: { x: number; y: number; label: 0 | 1 }[],
 ): Promise<SegmentResult> {
   const engine = await loadEngine()
-  if (!encoded || encoded.imageId !== imageId) throw new Error('贴纸引擎尚未编码该图片')
+  const encoded = encodedCache.get(imageId)
+  if (!encoded) throw new Error('贴纸引擎尚未编码该图片')
   if (points.length === 0) throw new Error('至少需要一个点')
   const started = performance.now()
 
@@ -192,6 +205,8 @@ async function segment(
     candidates.push({ score: scores[index] ?? 0, alpha, width, height })
   }
 
+  // SAM 的三个候选是「局部/部件/整体」，iou_scores 才是可靠排序依据。
+  candidates.sort((left, right) => right.score - left.score)
   return { reqId, imageId, masks: candidates, segmentMs: Math.round(performance.now() - started) }
 }
 
@@ -209,7 +224,7 @@ scope.onmessage = (event: MessageEvent<EngineRequest>) => {
         send({ type: 'mask', result: await segment(request.imageId, request.reqId, request.points) })
         break
       case 'reset':
-        encoded = null
+        encodedCache.clear()
         break
     }
   }

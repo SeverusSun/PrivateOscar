@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { Clapperboard, Library, Vote, Trophy, ListOrdered, BookOpen, UsersRound } from 'lucide-react'
+import { Clapperboard, Library, Vote, Trophy, ListOrdered, BookOpen, UsersRound, Sticker } from 'lucide-react'
 import SyncSection from '@/sections/SyncSection'
 import LibrarySection from '@/sections/LibrarySection'
 import AwardsSection from '@/sections/AwardsSection'
 import PosterSection from '@/sections/PosterSection'
 import TopSection from '@/sections/TopSection'
 import CommunitySection from '@/sections/CommunitySection'
+import StickerWallSection from '@/sections/StickerWallSection'
 import AboutSection from '@/sections/AboutSection'
 import BackToTop from '@/components/BackToTop'
 
@@ -15,6 +16,7 @@ const TABS: { id: string; label: string; icon: typeof Clapperboard }[] = [
   { id: 'awards', label: '评选', icon: Vote },
   { id: 'poster', label: '奥斯卡', icon: Trophy },
   { id: 'top', label: 'Top榜', icon: ListOrdered },
+  { id: 'sticker', label: '贴纸墙', icon: Sticker },
   { id: 'community', label: '人人奥斯卡', icon: UsersRound },
   { id: 'about', label: '关于', icon: BookOpen },
 ]
@@ -22,7 +24,11 @@ const TABS: { id: string; label: string; icon: typeof Clapperboard }[] = [
 type TabId = string
 
 export default function Home() {
-  const [tab, setTab] = useState<TabId>('sync')
+  const [tab, setTab] = useState<TabId>(() => {
+    // 支持 ?tab=sticker 这类深链接（贴纸墙调试/分享时省一次点击）。
+    const requested = new URLSearchParams(window.location.search).get('tab')
+    return requested && TABS.some((item) => item.id === requested) ? requested : 'sync'
+  })
 
   // 评选页「评选好啦」等界面通过自定义事件跳转导航（无需把 tab 状态提升进全局仓库）
   useEffect(() => {
@@ -63,6 +69,7 @@ export default function Home() {
         {tab === 'awards' && <AwardsSection />}
         {tab === 'poster' && <PosterSection />}
         {tab === 'top' && <TopSection />}
+        {tab === 'sticker' && <StickerWallSection />}
         {tab === 'community' && <CommunitySection />}
         {tab === 'about' && <AboutSection />}
       </main>

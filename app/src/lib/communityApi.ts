@@ -48,6 +48,30 @@ export interface SelectionStatsGroup {
   }[]
 }
 
+export interface CommunitySticker {
+  pictureId: string
+  imageUrl: string
+  thumbnailUrl: string
+  width: number
+  height: number
+  likeCount: number
+  likedByMe: boolean
+  movieId: string | null
+  movieTitle: string | null
+  tags: string[]
+  ownerName: string
+  createdAt: string
+}
+
+export interface StickerUploadMeta {
+  blob: Blob
+  pictureId: string
+  movieId?: string | null
+  movieTitle?: string | null
+  tags?: string[]
+  filename?: string
+}
+
 export interface ExportDraft {
   blob: Blob
   selection: SelectionSnapshot | null
@@ -116,6 +140,24 @@ export const communityApi = {
   recordEvent: (event: { eventId: string; eventType: 'visit' | 'export'; posterType?: PosterType; visitorId?: string }) =>
     request<{ ok: true }>('/events', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(event) }),
   siteStats: () => request<{ visitorCount: number; exportCounts: Record<PosterType, number> }>('/stats/site'),
+  uploadSticker: async (meta: StickerUploadMeta) => {
+    const form = new FormData()
+    form.append('pictureId', meta.pictureId)
+    if (meta.movieId) form.append('movieId', meta.movieId)
+    if (meta.movieTitle) form.append('movieTitle', meta.movieTitle)
+    if (meta.tags && meta.tags.length > 0) form.append('tags', JSON.stringify(meta.tags))
+    // 字段必须排在文件之前：Fastify 在 request.file() 之后才读得到 fields。
+    form.append('file', meta.blob, meta.filename ?? `sticker-${meta.pictureId}.png`)
+    return request<{ sticker: CommunitySticker; idempotent?: boolean }>('/stickers', { method: 'POST', body: form })
+  },
+  stickers: (query: Record<string, string | number | undefined>) => {
+    const params = new URLSearchParams()
+    for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== '') params.set(key, String(value))
+    return request<{ items: CommunitySticker[]; total: number; page: number; pageSize: number; requiresAuth: boolean }>(`/stickers?${params}`)
+  },
+  likeSticker: (pictureId: string, liked: boolean) =>
+    request<{ liked: boolean; likeCount: number }>(`/stickers/${pictureId}/like`, { method: liked ? 'DELETE' : 'POST' }),
+  deleteSticker: (pictureId: string) => request<{ ok: true }>(`/stickers/${pictureId}`, { method: 'DELETE' }),
 }
 
 export function dataUrlToBlob(dataUrl: string): Blob {

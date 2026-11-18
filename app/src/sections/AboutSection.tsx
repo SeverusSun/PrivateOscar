@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { BookOpen, Clapperboard, Library, Vote, Trophy, ListOrdered, ShieldCheck, Wrench, Heart, UserRound, UsersRound, ChevronDown, ChevronUp } from 'lucide-react'
+import { BookOpen, Clapperboard, Library, Vote, Trophy, ListOrdered, ShieldCheck, Wrench, Heart, UserRound, UsersRound, Sticker, ChevronDown, ChevronUp } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import SupportAuthorDialog from '@/components/SupportAuthorDialog'
@@ -135,6 +135,12 @@ export default function AboutSection() {
           <ListOrdered className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
           <div>
             <b>Top榜</b>：导出「Top N」榜单图片，前三名金银铜色调，导演类别自动匹配导演照片。
+          </div>
+        </div>
+        <div className="flex gap-3">
+          <Sticker className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+          <div>
+            <b>贴纸墙</b>：导入电影截图，在浏览器里点选主体、生成透明贴纸，关联豆瓣电影后上传到贴纸库；之后还能用贴纸拼成贴纸画。
           </div>
         </div>
         <div className="flex gap-3">
