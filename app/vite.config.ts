@@ -1,12 +1,43 @@
 import path from "path"
+import { readFile } from "node:fs/promises"
+import { fileURLToPath } from "node:url"
 import react from "@vitejs/plugin-react"
-import { defineConfig } from "vite"
+import { defineConfig, type Plugin } from "vite"
 import { inspectAttr } from 'kimi-plugin-inspect-react'
+
+// onnxruntime-web 在运行时 import('/ort/xxx.mjs?import') 加载 wasm 胶水层。
+// /ort/ 是 public 资源，dev 下会被 Vite 拒绝（"file is in /public ... should not be imported"），
+// 这里直接按静态文件返回，绕开模块转换；构建后由 nginx/静态服务器直接提供。
+function ortRuntime(): Plugin {
+  const publicDir = fileURLToPath(new URL('./public', import.meta.url))
+  return {
+    name: 'serve-ort-runtime',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const url = req.url ?? ''
+        if (!url.startsWith('/ort/')) return next()
+        const rel = decodeURIComponent(url.split('?')[0]!.slice('/ort/'.length))
+        if (!/^[\w.-]+$/.test(rel)) return next()
+        readFile(path.join(publicDir, 'ort', rel)).then(
+          (body) => {
+            res.setHeader(
+              'Content-Type',
+              rel.endsWith('.wasm') ? 'application/wasm' : 'text/javascript',
+            )
+            res.setHeader('Cache-Control', 'no-cache')
+            res.end(body)
+          },
+          () => next(),
+        )
+      })
+    },
+  }
+}
 
 // https://vite.dev/config/
 export default defineConfig({
   base: './',
-  plugins: [inspectAttr(), react()],
+  plugins: [inspectAttr(), react(), ortRuntime()],
   server: {
     port: 3000,
     proxy: {

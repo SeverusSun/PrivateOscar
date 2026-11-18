@@ -37,3 +37,9 @@ pnpm-debug.log*
 deploy.sh
 deploy.bat
 NewFeature.txt
+
+# Downloaded ONNX models (app/scripts/fetch-models.mjs)
+app/public/models/
+
+# ORT WASM runtime (app/scripts/prepare-ort.mjs)
+app/public/ort/
