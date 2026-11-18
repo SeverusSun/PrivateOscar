@@ -11,6 +11,8 @@ import { communityApi, type CommunityPoster } from '@/lib/communityApi'
 import { useCommunityAuth } from '@/lib/communityAuthContext'
 import CommunityRankings from '@/components/CommunityRankings'
 import CommunityAccountControls from '@/components/CommunityAccountControls'
+import StickerLibrary from '@/components/sticker/StickerLibrary'
+import WallGallery from '@/components/sticker/WallGallery'
 import { TOP_CATEGORIES } from '@/data/topCategories'
 import type { PosterType } from '@/shared/selection'
 
@@ -27,7 +29,7 @@ function posterTypeLabel(type: PosterType): string {
 
 export default function CommunitySection() {
   const { user, openAuth } = useCommunityAuth()
-  const [view, setView] = useState<'posters' | 'rankings'>('posters')
+  const [view, setView] = useState<'posters' | 'rankings' | 'stickers'>('posters')
   const [posterType, setPosterType] = useState('')
   const [scope, setScope] = useState('')
   const [scopeYear, setScopeYear] = useState('')
@@ -136,6 +138,7 @@ export default function CommunitySection() {
       <nav className="flex gap-1 border-b" aria-label="人人奥斯卡子页面">
         <button className={`min-h-11 cursor-pointer border-b-2 px-4 text-sm font-medium transition ${view === 'posters' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`} onClick={() => setView('posters')} aria-pressed={view === 'posters'}>海报展示</button>
         <button className={`min-h-11 cursor-pointer border-b-2 px-4 text-sm font-medium transition ${view === 'rankings' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`} onClick={() => { setSelected(null); setView('rankings') }} aria-pressed={view === 'rankings'}>众人所评</button>
+        <button className={`min-h-11 cursor-pointer border-b-2 px-4 text-sm font-medium transition ${view === 'stickers' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`} onClick={() => { setSelected(null); setView('stickers') }} aria-pressed={view === 'stickers'}>贴纸库</button>
       </nav>
 
       <div className={view === 'posters' ? 'contents' : 'hidden'}>
@@ -145,7 +148,7 @@ export default function CommunitySection() {
             <div className="space-y-1.5">
               <Label htmlFor="community-poster-type">照片类别</Label>
               <select id="community-poster-type" className={`${selectClass} w-full`} value={posterType} onChange={(event) => { setPosterType(event.target.value); setTopCategory(''); resetPage() }}>
-                <option value="">全部类别</option><option value="oscar">奥斯卡海报</option><option value="nominations">奥斯卡提名名单</option><option value="top">Top 榜</option>
+                <option value="">全部类别</option><option value="oscar">奥斯卡海报</option><option value="nominations">奥斯卡提名名单</option><option value="top">Top 榜</option><option value="wall">贴纸画</option>
               </select>
             </div>
             {posterType === 'top' && (
@@ -168,13 +171,15 @@ export default function CommunitySection() {
             )}
           </div>
           <div className="grid grid-cols-3 gap-3">
+            {posterType !== 'wall' && (
             <div className="space-y-1.5">
               <Label htmlFor="community-scope">评选范围</Label>
               <select id="community-scope" className={`${selectClass} w-full`} value={scope} onChange={(event) => { setScope(event.target.value); setScopeYear(''); resetPage() }}>
                 <option value="">全部范围</option><option value="career">光影生涯</option><option value="marked">标记年份</option><option value="release">上映年份</option>
               </select>
             </div>
-            {(scope === 'marked' || scope === 'release') && (
+            )}
+            {posterType !== 'wall' && (scope === 'marked' || scope === 'release') && (
               <div className="space-y-1.5">
                 <Label htmlFor="community-scope-year">年份</Label>
                 <select id="community-scope-year" className={`${selectClass} w-full`} value={scopeYear} onChange={(event) => { setScopeYear(event.target.value); resetPage() }}>
@@ -186,7 +191,7 @@ export default function CommunitySection() {
             <div className="space-y-1.5">
               <Label htmlFor="community-sort">排序方式</Label>
               <select id="community-sort" className={`${selectClass} w-full`} value={sort} onChange={(event) => { setSort(event.target.value); resetPage() }}>
-                <option value="likes">点赞量</option><option value="uploaded-desc">上传时间倒序</option><option value="uploaded-asc">上传时间正序</option>
+                {posterType === 'wall' ? (<><option value="likes">点赞量</option><option value="uploaded-desc">最新上传</option></>) : (<><option value="likes">点赞量</option><option value="uploaded-desc">上传时间倒序</option><option value="uploaded-asc">上传时间正序</option></>)}
               </select>
             </div>
           </div>
@@ -204,6 +209,9 @@ export default function CommunitySection() {
           <Label htmlFor="community-mine" className="cursor-pointer">我的上传</Label>
         </div>
       </section>
+
+      {posterType === 'wall' && <WallGallery owner={ownerQuery} mine={mine} sort={sort} />}
+      <div className={posterType === 'wall' ? 'hidden' : 'contents'}>
 
       {loading ? (
         <div className="flex min-h-48 items-center justify-center text-muted-foreground"><Loader2 className="mr-2 h-5 w-5 animate-spin" />正在加载海报</div>
@@ -280,7 +288,9 @@ export default function CommunitySection() {
         </DialogContent>
       </Dialog>
       </div>
+      </div>
       {view === 'rankings' && <CommunityRankings />}
+      {view === 'stickers' && <StickerLibrary />}
     </div>
   )
 }
