@@ -17,6 +17,11 @@ model User {
   sessions     Session[]
   selections   Selection[]
   likes        Like[]
+  stickers     Sticker[]
+  stickerLikes StickerLike[]
+  stickerWalls StickerWall[]
+  stickerWallLikes StickerWallLike[]
+  stickerContributions StickerContribution[]
 }
 
 model Session {
@@ -117,4 +122,102 @@ model SiteEvent {
 
   @@index([eventType, posterType])
   @@index([eventType, visitorId])
+}
+
+model Sticker {
+  id            String   @id @default(uuid())
+  pictureId     String   @unique
+  ownerId       String
+  owner         User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  fileName      String   @unique
+  thumbName     String   @unique
+  width         Int
+  height        Int
+  sizeBytes     Int
+  movieId       String?
+  movieTitle    String?
+  likeCount     Int      @default(0)
+  createdAt     DateTime @default(now())
+  tags          StickerTagLink[]
+  likes         StickerLike[]
+  contributions StickerContribution[]
+
+  @@index([likeCount, createdAt])
+  @@index([createdAt])
+  @@index([ownerId])
+  @@index([movieId])
+  @@index([movieTitle])
+}
+
+model Tag {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  createdAt DateTime @default(now())
+  stickers  StickerTagLink[]
+}
+
+model StickerTagLink {
+  stickerId String
+  sticker   Sticker @relation(fields: [stickerId], references: [id], onDelete: Cascade)
+  tagId     String
+  tag       Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([stickerId, tagId])
+  @@index([tagId])
+}
+
+model StickerLike {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  stickerId String
+  sticker   Sticker  @relation(fields: [stickerId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([userId, stickerId])
+  @@index([stickerId])
+}
+
+model StickerWall {
+  id           String   @id @default(uuid())
+  pictureId    String   @unique
+  ownerId      String
+  owner        User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  fileName     String   @unique
+  thumbName    String   @unique
+  width        Int
+  height       Int
+  sizeBytes    Int
+  stickerCount Int      @default(0)
+  likeCount    Int      @default(0)
+  createdAt    DateTime @default(now())
+  likes        StickerWallLike[]
+
+  @@index([likeCount, createdAt])
+  @@index([createdAt])
+  @@index([ownerId])
+}
+
+model StickerWallLike {
+  userId    String
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  wallId    String
+  wall      StickerWall @relation(fields: [wallId], references: [id], onDelete: Cascade)
+  createdAt DateTime   @default(now())
+
+  @@id([userId, wallId])
+  @@index([wallId])
+}
+
+model StickerContribution {
+  id        String   @id @default(uuid())
+  stickerId String
+  sticker   Sticker  @relation(fields: [stickerId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  field     String
+  oldValue  String?
+  newValue  String?
+  createdAt DateTime @default(now())
+
+  @@index([stickerId, createdAt])
 }

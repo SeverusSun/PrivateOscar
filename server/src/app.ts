@@ -19,6 +19,7 @@ import {
 import { config } from './config.js'
 import { prisma } from './db.js'
 import { createSession, currentUser, destroySession, requireAuth, serializeUser } from './auth.js'
+import { registerStickerRoutes } from './stickers.js'
 
 const credentialsSchema = z.object({
   username: z.string().trim().regex(/^[A-Za-z0-9_]{3,32}$/, '账号为 3–32 位字母、数字或下划线'),
@@ -282,9 +283,11 @@ export async function buildApp(): Promise<FastifyInstance> {
   await mkdir(config.uploadDir, { recursive: true })
   const app = fastify({ logger: !config.isTest, bodyLimit: 1024 * 1024 })
   await app.register(cookie)
-  await app.register(multipart, { limits: { fileSize: 25 * 1024 * 1024, files: 1, fields: 4 } })
+  await app.register(multipart, { limits: { fileSize: 25 * 1024 * 1024, files: 1, fields: 8 } })
   await app.register(rateLimit, { max: config.isTest ? 10_000 : 300, timeWindow: '1 minute' })
   await app.register(fastifyStatic, { root: config.uploadDir, prefix: '/api/community/media/', decorateReply: false })
+
+  await registerStickerRoutes(app)
 
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof z.ZodError) {
