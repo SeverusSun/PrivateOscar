@@ -63,6 +63,19 @@ export interface CommunitySticker {
   createdAt: string
 }
 
+export interface CommunityWall {
+  pictureId: string
+  imageUrl: string
+  thumbnailUrl: string
+  width: number
+  height: number
+  stickerCount: number
+  likeCount: number
+  likedByMe: boolean
+  ownerName: string
+  createdAt: string
+}
+
 export interface StickerUploadMeta {
   blob: Blob
   pictureId: string
@@ -158,6 +171,21 @@ export const communityApi = {
   likeSticker: (pictureId: string, liked: boolean) =>
     request<{ liked: boolean; likeCount: number }>(`/stickers/${pictureId}/like`, { method: liked ? 'DELETE' : 'POST' }),
   deleteSticker: (pictureId: string) => request<{ ok: true }>(`/stickers/${pictureId}`, { method: 'DELETE' }),
+  uploadWall: async (meta: { blob: Blob; pictureId: string; stickerCount: number }) => {
+    const form = new FormData()
+    form.append('pictureId', meta.pictureId)
+    form.append('stickerCount', String(meta.stickerCount))
+    form.append('file', meta.blob, `wall-${meta.pictureId}.jpg`)
+    return request<{ wall: CommunityWall; idempotent?: boolean }>('/sticker-walls', { method: 'POST', body: form })
+  },
+  walls: (query: Record<string, string | number | undefined>) => {
+    const params = new URLSearchParams()
+    for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== '') params.set(key, String(value))
+    return request<{ items: CommunityWall[]; total: number; page: number; pageSize: number; requiresAuth: boolean }>(`/sticker-walls?${params}`)
+  },
+  likeWall: (pictureId: string, liked: boolean) =>
+    request<{ liked: boolean; likeCount: number }>(`/sticker-walls/${pictureId}/like`, { method: liked ? 'DELETE' : 'POST' }),
+  deleteWall: (pictureId: string) => request<{ ok: true }>(`/sticker-walls/${pictureId}`, { method: 'DELETE' }),
 }
 
 export function dataUrlToBlob(dataUrl: string): Blob {

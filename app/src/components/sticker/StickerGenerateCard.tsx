@@ -12,7 +12,7 @@ import { communityApi } from '@/lib/communityApi'
 import { enrichDetails, searchDoubanMovies, searchResultToEntry, type DoubanSearchResult } from '@/lib/douban'
 import { downloadBlob, type StickerOutline } from '@/lib/sticker/export'
 import { createUuid32 } from '@/shared/selection'
-import { useStickerWorkbench, type Shot } from '@/sticker/workbench'
+import type { Shot, StickerWorkbench } from '@/sticker/workbench'
 
 const MAX_TAGS = 8
 
@@ -30,8 +30,7 @@ function StickerThumb({ sticker }: { sticker: Shot['sticker'] }) {
   return url ? <img src={url} alt="贴纸预览" className="size-full object-contain" /> : null
 }
 
-export default function StickerGenerateCard() {
-  const workbench = useStickerWorkbench()
+export default function StickerGenerateCard({ workbench }: { workbench: StickerWorkbench }) {
   const { user, openAuth } = useCommunityAuth()
   const fileRef = useRef<HTMLInputElement>(null)
   const [movie, setMovie] = useState<{ id: string; title: string } | null>(null)

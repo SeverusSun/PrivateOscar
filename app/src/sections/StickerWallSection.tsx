@@ -1,11 +1,14 @@
 import { useState } from 'react'
-import { ChevronDown, Frame, Images } from 'lucide-react'
+import { ChevronDown, Images } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import StickerGenerateCard from '@/components/sticker/StickerGenerateCard'
+import StickerWallCard from '@/components/sticker/StickerWallCard'
+import { useStickerWorkbench } from '@/sticker/workbench'
 
 export default function StickerWallSection() {
   const [open, setOpen] = useState({ generate: false, wall: false })
+  const workbench = useStickerWorkbench()
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4">
@@ -34,7 +37,7 @@ export default function StickerWallSection() {
           </CollapsibleTrigger>
           <CollapsibleContent>
             <CardContent>
-              <StickerGenerateCard />
+              <StickerGenerateCard workbench={workbench} />
             </CardContent>
           </CollapsibleContent>
         </Collapsible>
@@ -53,11 +56,7 @@ export default function StickerWallSection() {
           </CollapsibleTrigger>
           <CollapsibleContent>
             <CardContent>
-              <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed p-10 text-center text-sm text-muted-foreground">
-                <Frame className="size-8 text-muted-foreground/60" />
-                <p>画布功能将在下一阶段接入：画布尺寸、贴纸拖放与导出贴纸画。</p>
-                <p className="text-xs">现在可以先生成并上传贴纸，贴纸库会立即出现在「人人奥斯卡」。</p>
-              </div>
+              <StickerWallCard workbench={workbench} />
             </CardContent>
           </CollapsibleContent>
         </Collapsible>
