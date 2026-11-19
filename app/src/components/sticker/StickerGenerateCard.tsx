@@ -242,8 +242,8 @@ export default function StickerGenerateCard({ workbench }: { workbench: StickerW
             if (files.length > 0) void workbench.addFiles(files)
           }}
         />
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" onClick={() => fileRef.current?.click()} className="min-h-11">
+        <div className="flex min-w-0 items-center gap-2">
+          <Button type="button" onClick={() => fileRef.current?.click()} className="min-h-11 shrink-0 whitespace-nowrap">
             <ImagePlus className="size-4" />
             导入电影截图
           </Button>
@@ -251,7 +251,7 @@ export default function StickerGenerateCard({ workbench }: { workbench: StickerW
             <Button
               type="button"
               variant={clearArmed ? 'destructive' : 'outline'}
-              className="min-h-11"
+              className="min-h-11 shrink-0 whitespace-nowrap"
               onClick={requestClear}
               disabled={uploading}
             >
@@ -259,19 +259,24 @@ export default function StickerGenerateCard({ workbench }: { workbench: StickerW
               {clearArmed ? '再次点击确认' : '清空截图'}
             </Button>
           )}
-          {uploaded > 0 && <Badge variant="secondary">已上传 {uploaded}</Badge>}
-          {workbench.busy && (
-            <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" />
-              {workbench.busy}
-            </span>
-          )}
           {workbench.shots.length > 0 && (
-            <div className="ml-auto min-w-0 max-w-full">
+            <div className="min-w-0 flex-1 py-1">
               <StickerThumbnails shots={workbench.shots} currentId={current?.id ?? null} onSelect={workbench.setCurrentId} />
             </div>
           )}
         </div>
+
+        {(uploaded > 0 || workbench.busy) && (
+          <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            {uploaded > 0 && <Badge variant="secondary">已上传 {uploaded}</Badge>}
+            {workbench.busy && (
+              <span className="flex items-center gap-1.5">
+                <Loader2 className="size-4 animate-spin" />
+                {workbench.busy}
+              </span>
+            )}
+          </div>
+        )}
 
         {workbench.error && (
           <div className="flex items-start justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
