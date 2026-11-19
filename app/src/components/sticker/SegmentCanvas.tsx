@@ -1,13 +1,24 @@
 import { useEffect, useRef } from 'react'
 import type { Shot } from '@/sticker/workbench'
 
+export const DEFAULT_MASK_COLOR = '#78dcff'
+
+function parseHexColor(hex: string): [number, number, number] {
+  const raw = hex.replace('#', '').trim()
+  const full = raw.length === 3 ? raw.split('').map((char) => char + char).join('') : raw
+  const value = Number.parseInt(full, 16)
+  if (!Number.isFinite(value)) return [120, 220, 255]
+  return [(value >> 16) & 255, (value >> 8) & 255, value & 255]
+}
+
 type Props = {
   shot: Shot
   disabled?: boolean
+  maskColor?: string
   onPoint: (x: number, y: number, label: 0 | 1) => void
 }
 
-export function SegmentCanvas({ shot, disabled, onPoint }: Props) {
+export function SegmentCanvas({ shot, disabled, maskColor = DEFAULT_MASK_COLOR, onPoint }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -21,11 +32,12 @@ export function SegmentCanvas({ shot, disabled, onPoint }: Props) {
 
     const mask = shot.mask?.masks[0]
     if (mask) {
+      const [red, green, blue] = parseHexColor(maskColor)
       const image = context.createImageData(shot.width, shot.height)
       for (let i = 0; i < mask.alpha.length; i++) {
-        image.data[i * 4] = 120
-        image.data[i * 4 + 1] = 220
-        image.data[i * 4 + 2] = 255
+        image.data[i * 4] = red
+        image.data[i * 4 + 1] = green
+        image.data[i * 4 + 2] = blue
         image.data[i * 4 + 3] = Math.round(mask.alpha[i] * 0.35)
       }
       context.putImageData(image, 0, 0)
@@ -41,7 +53,7 @@ export function SegmentCanvas({ shot, disabled, onPoint }: Props) {
       context.strokeStyle = '#ffffff'
       context.stroke()
     }
-  }, [shot])
+  }, [maskColor, shot])
 
   return (
     <div className="space-y-2">

@@ -5,12 +5,12 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { SegmentCanvas } from '@/components/sticker/SegmentCanvas'
+import { DEFAULT_MASK_COLOR, SegmentCanvas } from '@/components/sticker/SegmentCanvas'
 import { StickerStrip } from '@/components/sticker/StickerStrip'
 import { useCommunityAuth } from '@/lib/communityAuthContext'
 import { communityApi } from '@/lib/communityApi'
 import { enrichDetails, searchDoubanMovies, searchResultToEntry, type DoubanSearchResult } from '@/lib/douban'
-import { downloadBlob, type StickerOutline } from '@/lib/sticker/export'
+import { downloadBlob } from '@/lib/sticker/export'
 import { createUuid32 } from '@/shared/selection'
 import type { Shot, StickerWorkbench } from '@/sticker/workbench'
 
@@ -40,13 +40,12 @@ export default function StickerGenerateCard({ workbench }: { workbench: StickerW
   const [cast, setCast] = useState<string[]>([])
   const [tags, setTags] = useState<string[]>([])
   const [tagInput, setTagInput] = useState('')
-  const [outlineEnabled, setOutlineEnabled] = useState(false)
-  const [outlineColor, setOutlineColor] = useState('#000000')
-  const [outlineWidth, setOutlineWidth] = useState(10)
+  const [maskColor, setMaskColor] = useState(() => localStorage.getItem('po-sticker-mask-color') ?? DEFAULT_MASK_COLOR)
   const [uploading, setUploading] = useState(false)
   const [batch, setBatch] = useState<string | null>(null)
 
-  const outline: StickerOutline = { enabled: outlineEnabled, color: outlineColor, width: outlineWidth }
+  useEffect(() => { localStorage.setItem('po-sticker-mask-color', maskColor) }, [maskColor])
+
   const current = workbench.shots.find((shot) => shot.id === workbench.currentId) ?? workbench.shots[0] ?? null
   const ready = workbench.shots.filter((shot) => shot.status === 'ready').length
   const uploaded = workbench.shots.filter((shot) => shot.uploaded).length
@@ -117,8 +116,7 @@ export default function StickerGenerateCard({ workbench }: { workbench: StickerW
 
   const generate = async (shot: Shot) => {
     if (!shot.mask) return null
-    const sticker = await workbench.generate(shot.id, outline)
-    return sticker
+    return workbench.generate(shot.id)
   }
 
   const uploadShot = async (shot: Shot) => {
@@ -272,6 +270,7 @@ export default function StickerGenerateCard({ workbench }: { workbench: StickerW
                   <SegmentCanvas
                     shot={current}
                     disabled={Boolean(workbench.busy) || uploading}
+                    maskColor={maskColor}
                     onPoint={(x, y, label) => void workbench.addPoint(current.id, x, y, label)}
                   />
                   <div className="flex flex-wrap gap-2">
@@ -293,6 +292,26 @@ export default function StickerGenerateCard({ workbench }: { workbench: StickerW
                       下载 PNG
                     </Button>
                   </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    <span>蒙版颜色</span>
+                    <input
+                      type="color"
+                      value={maskColor}
+                      onChange={(event) => setMaskColor(event.target.value)}
+                      className="h-7 w-9 rounded border"
+                      aria-label="蒙版颜色"
+                    />
+                    {['#78dcff', '#f97316', '#a3e635', '#f472b6', '#c084fc', '#facc15'].map((color) => (
+                      <button
+                        key={color}
+                        type="button"
+                        onClick={() => setMaskColor(color)}
+                        aria-label={`使用蒙版颜色 ${color}`}
+                        className={`size-5 rounded-full border-2 ${maskColor === color ? 'border-[#007722]' : 'border-white shadow'}`}
+                        style={{ background: color }}
+                      />
+                    ))}
+                  </div>
                   {current.mask && current.sticker && (
                     <div className="flex items-center gap-3 rounded-lg border p-3">
                       <div
@@ -303,7 +322,6 @@ export default function StickerGenerateCard({ workbench }: { workbench: StickerW
                       </div>
                       <div className="text-xs text-muted-foreground">
                         <p>贴纸 {current.sticker.width}×{current.sticker.height}</p>
-                        <p>描边：{current.sticker.outline.enabled ? `${current.sticker.outline.width}px ${current.sticker.outline.color}` : '关闭'}</p>
                         <p>点击下方「上传」后才会公开到贴纸库。</p>
                       </div>
                     </div>
@@ -399,35 +417,6 @@ export default function StickerGenerateCard({ workbench }: { workbench: StickerW
                         ))}
                       </div>
                     )}
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label>描边</Label>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <label className="flex items-center gap-1.5 text-sm">
-                        <input type="checkbox" checked={outlineEnabled} onChange={(event) => setOutlineEnabled(event.target.checked)} />
-                        启用
-                      </label>
-                      <input
-                        type="color"
-                        value={outlineColor}
-                        onChange={(event) => setOutlineColor(event.target.value)}
-                        disabled={!outlineEnabled}
-                        className="h-7 w-9 rounded border"
-                        aria-label="描边颜色"
-                      />
-                      <Input
-                        type="number"
-                        min={1}
-                        max={40}
-                        value={outlineWidth}
-                        onChange={(event) => setOutlineWidth(Math.max(1, Math.min(40, Number(event.target.value) || 1)))}
-                        disabled={!outlineEnabled}
-                        className="h-7 w-16"
-                        aria-label="描边宽度"
-                      />
-                      <span className="text-xs text-muted-foreground">px（原图尺度）</span>
-                    </div>
                   </div>
 
                   <div className="space-y-2 border-t pt-3">

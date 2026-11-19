@@ -1,21 +1,58 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import {
+  ChevronDown,
+  ChevronUp,
+  Download,
+  Heart,
+  Loader2,
+  Maximize2,
+  RotateCcw,
+  RotateCw,
+  Trash2,
+} from 'lucide-react'
 import { toast } from 'sonner'
-import { ChevronDown, ChevronUp, Download, Heart, Loader2, RotateCcw, Trash2, Upload } from 'lucide-react'
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { communityApi, type CommunitySticker } from '@/lib/communityApi'
+import WallExportDialog from '@/components/sticker/WallExportDialog'
 import { useCommunityAuth } from '@/lib/communityAuthContext'
+import { communityApi, type CommunitySticker } from '@/lib/communityApi'
 import { downloadBlob } from '@/lib/sticker/export'
 import { loadImage, renderWallJpeg } from '@/lib/sticker/wallExport'
 import { createUuid32 } from '@/shared/selection'
-import { defaultWall, loadWall, newLayer, saveWall, WALL_PRESETS, type WallDoc, type WallLayer, type WallPreset } from '@/sticker/wall'
+import {
+  WALL_PRESETS,
+  defaultWall,
+  loadWall,
+  newLayer,
+  saveWall,
+  type WallDoc,
+  type WallLayer,
+  type WallPreset,
+} from '@/sticker/wall'
 import type { StickerWorkbench } from '@/sticker/workbench'
 
-const selectClass = 'h-9 min-w-0 rounded-md border bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring'
+const BACKGROUNDS = ['#ffffff', '#000000', '#f3f4f6', '#f5efe6', '#e8f0e9', '#1b4332']
+const DEFAULT_LAYER_RATIO = 0.3
+const MAX_OUTLINE_WIDTH = 999
+const CONFIRM_TIMEOUT = 4000
+const DUPLICATE_TIMEOUT = 2500
 
 type ExportDraft = { blob: Blob; pictureId: string }
+type TransformState = {
+  id: string
+  mode: 'rotate' | 'scale'
+  angle: number
+  rotation: number
+  distance: number
+  width: number
+  cx: number
+  cy: number
+}
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(Math.max(value, min), max)
+}
 
 function LocalStickerImage({ blob, alt }: { blob: Blob; alt: string }) {
   const [url, setUrl] = useState<string | null>(null)
@@ -24,7 +61,8 @@ function LocalStickerImage({ blob, alt }: { blob: Blob; alt: string }) {
     setUrl(next)
     return () => URL.revokeObjectURL(next)
   }, [blob])
-  return url ? <img src={url} alt={alt} className="size-full object-contain" /> : null
+  if (!url) return <div className="h-full w-full" />
+  return <img src={url} alt={alt} className="h-full w-full object-contain" />
 }
 
 export default function StickerWallCard({ workbench }: { workbench: StickerWorkbench }) {
@@ -37,187 +75,286 @@ export default function StickerWallCard({ workbench }: { workbench: StickerWorkb
   const [libraryError, setLibraryError] = useState<string | null>(null)
   const [movieQuery, setMovieQuery] = useState('')
   const [tagQuery, setTagQuery] = useState('')
-  const [exporting, setExporting] = useState(false)
+  const [panel, setPanel] = useState<'library' | 'placed'>('library')
   const [exportDraft, setExportDraft] = useState<ExportDraft | null>(null)
+  const [exportOpen, setExportOpen] = useState(false)
   const [uploading, setUploading] = useState(false)
+  const [confirmCanvas, setConfirmCanvas] = useState<string | null>(null)
+  const [pendingDuplicate, setPendingDuplicate] = useState<string | null>(null)
+  const [boardWidth, setBoardWidth] = useState(0)
+
   const boardRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<{ id: string; offsetX: number; offsetY: number } | null>(null)
+  const transformRef = useRef<TransformState | null>(null)
+  const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const duplicateTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const selected = doc.layers.find((layer) => layer.id === selectedId) ?? null
 
-  useEffect(() => { saveWall(doc) }, [doc])
-
-  // 恢复画布时把贴纸图片重新载入内存。
   useEffect(() => {
-    let cancelled = false
-    void (async () => {
-      for (const layer of doc.layers) {
-        if (images.has(layer.pictureId)) continue
-        try {
-          const image = await loadImage(layer.imageUrl)
-          if (cancelled) return
-          setImages((map) => new Map(map).set(layer.pictureId, image))
-        } catch {
-          if (!cancelled) setDoc((current) => ({ ...current, layers: current.layers.filter((item) => item.id !== layer.id) }))
-        }
-      }
-    })()
-    return () => { cancelled = true }
-    // 仅在首次挂载时恢复，后续新增图层由 addSticker 负责载图。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    saveWall(doc)
+  }, [doc])
+
+  useEffect(() => {
+    const board = boardRef.current
+    if (!board) return
+    const observer = new ResizeObserver(([entry]) => setBoardWidth(entry.contentRect.width))
+    observer.observe(board)
+    setBoardWidth(board.getBoundingClientRect().width)
+    return () => observer.disconnect()
   }, [])
 
-  const loadLibrary = useCallback(async () => {
+  // 画布里的贴纸图片（服务端 URL）刷新后重新载入
+  useEffect(() => {
+    let cancelled = false
+    for (const layer of doc.layers) {
+      if (layer.local || images.has(layer.pictureId)) continue
+      void loadImage(layer.imageUrl)
+        .then((image) => {
+          if (cancelled) return
+          setImages((previous) => new Map(previous).set(layer.pictureId, image))
+        })
+        .catch(() => {
+          if (cancelled) return
+          setDoc((previous) => ({ ...previous, layers: previous.layers.filter((item) => item.id !== layer.id) }))
+        })
+    }
+    return () => {
+      cancelled = true
+    }
+  }, [doc.layers, images])
+
+  const loadLibrary = async () => {
     setLibraryLoading(true)
     setLibraryError(null)
     try {
-      const result = await communityApi.stickers({
+      const response = await communityApi.stickers({
         movieTitle: movieQuery.trim() || undefined,
         tag: tagQuery.trim() || undefined,
         sort: 'likes',
         page: 1,
         pageSize: 24,
       })
-      setLibrary(result.items)
+      setLibrary(response.items)
     } catch (cause) {
       setLibraryError(cause instanceof Error ? cause.message : '贴纸库加载失败')
     } finally {
       setLibraryLoading(false)
     }
-  }, [movieQuery, tagQuery])
+  }
 
-  useEffect(() => { void loadLibrary() }, [loadLibrary])
+  useEffect(() => {
+    void loadLibrary()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
-  const localStickers = useMemo(
-    () => workbench.shots.flatMap((shot) => {
-      if (!shot.sticker) return []
-      const { blob, width, height } = shot.sticker
-      return [{
-        key: `local-${shot.id}`,
-        pictureId: shot.pictureId ?? `local-${shot.id}`,
-        blob,
-        aspect: width / Math.max(1, height),
-        label: shot.name,
-        local: true,
-      }]
-    }),
-    [workbench.shots],
-  )
+  const flashDuplicate = (pictureId: string) => {
+    if (duplicateTimer.current) clearTimeout(duplicateTimer.current)
+    setPendingDuplicate(pictureId)
+    duplicateTimer.current = setTimeout(() => setPendingDuplicate(null), DUPLICATE_TIMEOUT)
+  }
 
-  async function addSticker(input: { pictureId: string; imageUrl?: string; aspect: number; local?: boolean; blob?: Blob }) {
+  const addSticker = async (options: { pictureId: string; imageUrl: string; aspect: number; local?: boolean }) => {
+    if (doc.layers.some((layer) => layer.pictureId === options.pictureId) && pendingDuplicate !== options.pictureId) {
+      flashDuplicate(options.pictureId)
+      toast.warning('该贴纸已经在画布上了，再次点击会再贴一张')
+      return
+    }
+    setPendingDuplicate(null)
+    const layer = newLayer({
+      pictureId: options.pictureId,
+      imageUrl: options.imageUrl,
+      aspect: options.aspect,
+      canvasWidth: doc.width,
+      canvasHeight: doc.height,
+      z: doc.layers.reduce((max, item) => Math.max(max, item.z), 0) + 1,
+      local: options.local,
+    })
     try {
-      const url = input.blob ? URL.createObjectURL(input.blob) : input.imageUrl
-      if (!url) throw new Error('缺少贴纸图片')
-      let image = images.get(input.pictureId)
-      if (!image) {
-        image = await loadImage(url)
-        setImages((map) => new Map(map).set(input.pictureId, image as HTMLImageElement))
+      if (!images.has(options.pictureId)) {
+        const image = await loadImage(options.imageUrl)
+        setImages((previous) => new Map(previous).set(options.pictureId, image))
       }
-      const z = doc.layers.reduce((max, layer) => Math.max(max, layer.z), 0) + 1
-      const layer = newLayer({
-        pictureId: input.pictureId,
-        imageUrl: url,
-        aspect: input.aspect,
-        canvasWidth: doc.width,
-        canvasHeight: doc.height,
-        z,
-        local: input.local,
-      })
-      setDoc((current) => ({ ...current, layers: [...current.layers, layer] }))
+      setDoc((previous) => ({ ...previous, layers: [...previous.layers, layer] }))
       setSelectedId(layer.id)
-    } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : '添加贴纸失败')
+      setPanel('placed')
+    } catch {
+      toast.error('贴纸载入失败，请重试')
     }
   }
 
-  function updateLayer(id: string, patch: Partial<WallLayer>) {
-    setDoc((current) => ({ ...current, layers: current.layers.map((layer) => (layer.id === id ? { ...layer, ...patch } : layer)) }))
+  const updateLayer = (id: string, patch: Partial<WallLayer>) => {
+    setDoc((previous) => ({
+      ...previous,
+      layers: previous.layers.map((layer) => (layer.id === id ? { ...layer, ...patch } : layer)),
+    }))
   }
 
-  function removeLayer(id: string) {
-    setDoc((current) => ({ ...current, layers: current.layers.filter((layer) => layer.id !== id) }))
+  const removeLayer = (id: string) => {
+    setDoc((previous) => ({ ...previous, layers: previous.layers.filter((layer) => layer.id !== id) }))
     setSelectedId((current) => (current === id ? null : current))
   }
 
-  function moveLayer(id: string, direction: 'front' | 'back' | 'top' | 'bottom') {
-    setDoc((current) => {
-      const layers = [...current.layers]
+  const resetLayer = (id: string) => {
+    updateLayer(id, { width: Math.round(doc.width * DEFAULT_LAYER_RATIO), rotation: 0 })
+    toast.success('已恢复默认大小与旋转')
+  }
+
+  const moveZ = (id: string, direction: 'up' | 'down' | 'top' | 'bottom') => {
+    setDoc((previous) => {
+      const layers = [...previous.layers].sort((a, b) => a.z - b.z)
       const index = layers.findIndex((layer) => layer.id === id)
-      if (index < 0) return current
-      const layer = layers[index]
-      if (direction === 'front' || direction === 'back') {
-        const step = direction === 'front' ? 1 : -1
-        const target = layers.find((item) => item.z === layer.z + step)
-        if (target) {
-          const z = layer.z
-          layer.z = target.z
-          target.z = z
-        }
-      } else {
-        const max = layers.reduce((value, item) => Math.max(value, item.z), 0)
-        const min = layers.reduce((value, item) => Math.min(value, item.z), 0)
-        layer.z = direction === 'top' ? max + 1 : min - 1
+      if (index < 0) return previous
+      if (direction === 'up' && index < layers.length - 1) {
+        ;[layers[index].z, layers[index + 1].z] = [layers[index + 1].z, layers[index].z]
+      } else if (direction === 'down' && index > 0) {
+        ;[layers[index].z, layers[index - 1].z] = [layers[index - 1].z, layers[index].z]
+      } else if (direction === 'top') {
+        layers[index].z = layers.reduce((max, layer) => Math.max(max, layer.z), 0) + 1
+      } else if (direction === 'bottom') {
+        const min = layers.reduce((value, layer) => Math.min(value, layer.z), Infinity)
+        layers[index].z = min - 1
       }
-      return { ...current, layers: layers.map((item) => ({ ...item })) }
+      return { ...previous, layers }
     })
   }
 
-  function beginDrag(event: React.PointerEvent<HTMLImageElement>, layer: WallLayer) {
-    event.preventDefault()
+  const beginDrag = (event: ReactPointerEvent<HTMLImageElement>, layer: WallLayer) => {
     event.stopPropagation()
     const board = boardRef.current
     if (!board) return
-    const rect = board.getBoundingClientRect()
-    const boardScale = rect.width / doc.width
-    const pointerX = (event.clientX - rect.left) / boardScale
-    const pointerY = (event.clientY - rect.top) / boardScale
-    dragRef.current = { id: layer.id, offsetX: pointerX - layer.x, offsetY: pointerY - layer.y }
     setSelectedId(layer.id)
+    const rect = board.getBoundingClientRect()
+    const scale = rect.width / doc.width
+    const centerX = rect.left + layer.x * scale
+    const centerY = rect.top + layer.y * scale
+    dragRef.current = {
+      id: layer.id,
+      offsetX: (event.clientX - centerX) / scale,
+      offsetY: (event.clientY - centerY) / scale,
+    }
     event.currentTarget.setPointerCapture(event.pointerId)
   }
 
-  function onDrag(event: React.PointerEvent<HTMLImageElement>) {
+  const onDrag = (event: React.PointerEvent<HTMLImageElement>) => {
     const drag = dragRef.current
     const board = boardRef.current
     if (!drag || !board) return
     const rect = board.getBoundingClientRect()
-    const boardScale = rect.width / doc.width
-    const x = Math.round((event.clientX - rect.left) / boardScale - drag.offsetX)
-    const y = Math.round((event.clientY - rect.top) / boardScale - drag.offsetY)
-    updateLayer(drag.id, {
-      x: Math.max(0, Math.min(doc.width, x)),
-      y: Math.max(0, Math.min(doc.height, y)),
-    })
+    const scale = rect.width / doc.width
+    const x = clamp((event.clientX - rect.left) / scale - drag.offsetX, 0, doc.width)
+    const y = clamp((event.clientY - rect.top) / scale - drag.offsetY, 0, doc.height)
+    updateLayer(drag.id, { x, y })
   }
 
-  function endDrag() {
+  const endDrag = () => {
     dragRef.current = null
   }
 
-  function changePreset(preset: WallPreset) {
-    const size = WALL_PRESETS[preset].sizes[0]
-    setDoc((current) => ({ ...current, preset, width: size.width, height: size.height }))
+  const beginTransform = (event: ReactPointerEvent<HTMLButtonElement>, layer: WallLayer, mode: 'rotate' | 'scale') => {
+    event.stopPropagation()
+    event.preventDefault()
+    const board = boardRef.current
+    if (!board) return
+    setSelectedId(layer.id)
+    const rect = board.getBoundingClientRect()
+    const scale = rect.width / doc.width
+    const cx = rect.left + layer.x * scale
+    const cy = rect.top + layer.y * scale
+    transformRef.current = {
+      id: layer.id,
+      mode,
+      angle: (Math.atan2(event.clientY - cy, event.clientX - cx) * 180) / Math.PI,
+      rotation: layer.rotation,
+      distance: Math.hypot(event.clientX - cx, event.clientY - cy),
+      width: layer.width,
+      cx,
+      cy,
+    }
+    event.currentTarget.setPointerCapture(event.pointerId)
   }
 
-  async function handleExport() {
+  const onTransform = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const transform = transformRef.current
+    if (!transform) return
+    if (transform.mode === 'rotate') {
+      const angle = (Math.atan2(event.clientY - transform.cy, event.clientX - transform.cx) * 180) / Math.PI
+      let rotation = transform.rotation + angle - transform.angle
+      rotation = ((rotation + 180) % 360 + 360) % 360 - 180
+      updateLayer(transform.id, { rotation: Math.round(rotation) })
+    } else {
+      const distance = Math.hypot(event.clientX - transform.cx, event.clientY - transform.cy)
+      const width = clamp(
+        Math.round(transform.width * (distance / Math.max(1, transform.distance))),
+        Math.round(doc.width * 0.05),
+        Math.round(doc.width * 1.5),
+      )
+      updateLayer(transform.id, { width })
+    }
+  }
+
+  const endTransform = () => {
+    transformRef.current = null
+  }
+
+  const requestCanvasChange = (key: string, apply: () => void, warning: string) => {
     if (doc.layers.length === 0) {
-      toast.error('画布还是空的，先添加几张贴纸')
+      setConfirmCanvas(null)
+      apply()
       return
     }
-    setExporting(true)
+    if (confirmCanvas === key) {
+      if (confirmTimer.current) clearTimeout(confirmTimer.current)
+      setConfirmCanvas(null)
+      apply()
+      return
+    }
+    if (confirmTimer.current) clearTimeout(confirmTimer.current)
+    setConfirmCanvas(key)
+    confirmTimer.current = setTimeout(() => setConfirmCanvas(null), CONFIRM_TIMEOUT)
+    toast.warning(warning)
+  }
+
+  const changePreset = (preset: WallPreset) => {
+    const options = WALL_PRESETS[preset].sizes
+    requestCanvasChange(
+      `preset:${preset}`,
+      () => {
+        setDoc((previous) => ({ ...previous, preset, width: options[0].width, height: options[0].height, layers: [] }))
+        setSelectedId(null)
+        toast.success('已更改画布比例，画布上的贴纸已清空')
+      },
+      '更改画布比例会清空画布上的贴纸，请再次点击确认',
+    )
+  }
+
+  const changeSize = (value: string) => {
+    const [width, height] = value.split('x').map(Number)
+    if (!width || !height) return
+    requestCanvasChange(
+      `size:${value}`,
+      () => {
+        setDoc((previous) => ({ ...previous, width, height, layers: [] }))
+        setSelectedId(null)
+        toast.success('已更改画布大小，画布上的贴纸已清空')
+      },
+      '更改画布大小会清空画布上的贴纸，请再次点击确认',
+    )
+  }
+
+  const handleExport = async () => {
+    const pictureId = createUuid32()
     try {
-      const pictureId = createUuid32()
-      const result = await renderWallJpeg(doc, images, pictureId)
-      downloadBlob(result.blob, `sticker-wall-${pictureId}.jpg`)
-      setExportDraft({ blob: result.blob, pictureId })
+      const { blob } = await renderWallJpeg(doc, images, pictureId)
+      downloadBlob(blob, `sticker-wall-${pictureId}.jpg`)
+      setExportDraft({ blob, pictureId })
+      setExportOpen(true)
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : '导出贴纸画失败')
-    } finally {
-      setExporting(false)
+      toast.error(cause instanceof Error ? cause.message : '贴纸画导出失败')
     }
   }
 
-  async function handleUpload() {
+  const handleUpload = async () => {
     if (!exportDraft) return
     if (!user) {
       openAuth()
@@ -225,262 +362,482 @@ export default function StickerWallCard({ workbench }: { workbench: StickerWorkb
     }
     setUploading(true)
     try {
-      await communityApi.uploadWall({ blob: exportDraft.blob, pictureId: exportDraft.pictureId, stickerCount: doc.layers.length })
-      toast.success('贴纸画已上传到人人奥斯卡')
+      await communityApi.uploadWall({
+        blob: exportDraft.blob,
+        pictureId: exportDraft.pictureId,
+        stickerCount: doc.layers.length,
+      })
+      toast.success('贴纸画已上传，可在「人人奥斯卡 → 海报展示 → 贴纸画」查看')
+      setExportOpen(false)
       setExportDraft(null)
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : '上传贴纸画失败'
-      if (message.includes('请先登录')) openAuth()
-      toast.error(message)
+      toast.error(cause instanceof Error ? cause.message : '贴纸画上传失败')
     } finally {
       setUploading(false)
     }
   }
 
+  const presetOptions = WALL_PRESETS[doc.preset].sizes
+  const placedLayers = [...doc.layers].sort((a, b) => b.z - a.z)
+  const screenScale = boardWidth > 0 ? boardWidth / doc.width : 0
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-2">
-        <div className="space-y-1">
-          <Label htmlFor="wall-preset">画布比例</Label>
-          <select
-            id="wall-preset"
-            className={selectClass}
-            value={doc.preset}
-            onChange={(event) => changePreset(event.target.value as WallPreset)}
-          >
-            {(Object.keys(WALL_PRESETS) as WallPreset[]).map((preset) => (
-              <option key={preset} value={preset}>{WALL_PRESETS[preset].label}</option>
-            ))}
-          </select>
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex items-center gap-1">
+          <span className="text-xs text-muted-foreground">画布比例</span>
+          {(Object.keys(WALL_PRESETS) as WallPreset[]).map((preset) => (
+            <Button
+              key={preset}
+              type="button"
+              size="sm"
+              variant={doc.preset === preset ? 'default' : 'outline'}
+              className="h-8 px-2 text-xs"
+              data-preset={preset}
+              onClick={() => changePreset(preset)}
+            >
+              {WALL_PRESETS[preset].label}
+            </Button>
+          ))}
         </div>
-        <div className="space-y-1">
-          <Label htmlFor="wall-size">画布大小</Label>
-          <select
-            id="wall-size"
-            className={selectClass}
-            value={`${doc.width}x${doc.height}`}
-            onChange={(event) => {
-              const [width, height] = event.target.value.split('x').map(Number)
-              setDoc((current) => ({ ...current, width, height }))
-            }}
-          >
-            {WALL_PRESETS[doc.preset].sizes.map((size) => (
-              <option key={size.label} value={`${size.width}x${size.height}`}>{size.label}</option>
-            ))}
-          </select>
+        <div className="flex items-center gap-1">
+          <span className="text-xs text-muted-foreground">画布大小</span>
+          {presetOptions.map((option) => {
+            const value = `${option.width}x${option.height}`
+            const active = doc.width === option.width && doc.height === option.height
+            return (
+              <Button
+                key={value}
+                type="button"
+                size="sm"
+                variant={active ? 'default' : 'outline'}
+                className="h-8 px-2 text-xs"
+                data-size={value}
+                onClick={() => changeSize(value)}
+              >
+                {option.label}
+              </Button>
+            )
+          })}
         </div>
-        <div className="ml-auto flex gap-2">
-          <Button type="button" variant="outline" onClick={() => { setDoc(defaultWall()); setSelectedId(null) }}>
-            <RotateCcw className="size-4" />
+        <div className="flex items-center gap-2">
+          <Label htmlFor="wall-background" className="text-xs text-muted-foreground">
+            底色
+          </Label>
+          <input
+            id="wall-background"
+            type="color"
+            value={doc.background}
+            onChange={(event) => setDoc((previous) => ({ ...previous, background: event.target.value }))}
+            className="h-8 w-10 rounded border"
+            aria-label="画布底色"
+          />
+          <div className="flex items-center gap-1">
+            {BACKGROUNDS.map((color) => (
+              <button
+                key={color}
+                type="button"
+                onClick={() => setDoc((previous) => ({ ...previous, background: color }))}
+                aria-label={`使用底色 ${color}`}
+                className={`size-5 rounded-full border ${doc.background === color ? 'border-[#007722] ring-1 ring-[#007722]' : 'border-black/10'}`}
+                style={{ background: color }}
+              />
+            ))}
+          </div>
+        </div>
+        <div className="ml-auto flex items-center gap-2">
+          <Button type="button" size="sm" variant="outline" onClick={() => {
+            setDoc(defaultWall())
+            setSelectedId(null)
+            toast.success('已清空画布上的贴纸')
+          }} disabled={doc.layers.length === 0}>
             清空画布
           </Button>
-          <Button type="button" onClick={() => void handleExport()} disabled={exporting}>
-            {exporting ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
+          <Button type="button" size="sm" onClick={() => void handleExport()} disabled={doc.layers.length === 0}>
+            <Download className="mr-1 size-4" />
             导出贴纸墙
           </Button>
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_260px]">
+      {confirmCanvas && (
+        <p className="text-xs font-medium text-orange-600">
+          ⚠ 更改画布比例或大小会清空画布上的贴纸，请再次点击同一选项确认
+        </p>
+      )}
+
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="space-y-2">
           <div
             ref={boardRef}
-            className="relative w-full overflow-hidden rounded-lg border shadow-inner"
+            className="relative mx-auto w-full overflow-hidden rounded-lg border bg-white shadow-sm"
             style={{ aspectRatio: `${doc.width} / ${doc.height}`, background: doc.background }}
             onPointerDown={() => setSelectedId(null)}
           >
-            {doc.layers.map((layer) => (
-              <img
-                key={layer.id}
-                src={layer.imageUrl}
-                alt=""
-                draggable={false}
-                onPointerDown={(event) => beginDrag(event, layer)}
-                onPointerMove={onDrag}
-                onPointerUp={endDrag}
-                onPointerCancel={endDrag}
-                className={`absolute cursor-move touch-none select-none ${selectedId === layer.id ? 'ring-2 ring-[#007722] ring-offset-1' : ''}`}
-                style={{
-                  left: `${(layer.x / doc.width) * 100}%`,
-                  top: `${(layer.y / doc.height) * 100}%`,
-                  width: `${(layer.width / doc.width) * 100}%`,
-                  transform: `translate(-50%, -50%) rotate(${layer.rotation}deg)`,
-                  zIndex: layer.z,
-                  filter: layer.outline.enabled
-                    ? `drop-shadow(1px 0 0 ${layer.outline.color}) drop-shadow(-1px 0 0 ${layer.outline.color}) drop-shadow(0 1px 0 ${layer.outline.color}) drop-shadow(0 -1px 0 ${layer.outline.color})`
-                    : undefined,
-                }}
-              />
-            ))}
             {doc.layers.length === 0 && (
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted-foreground">
-                从下方贴纸库里点一张贴纸，它会出现在画布中央，拖到想要的位置。
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-xs text-muted-foreground">
+                从右侧贴纸库选择贴纸放入画布，也可以先把刚生成的贴纸加进来。
+              </div>
+            )}
+            {[...doc.layers].sort((a, b) => a.z - b.z).map((layer) => {
+              const outlinePx = layer.outline.enabled ? Math.max(0.5, layer.outline.width * screenScale) : 0
+              return (
+                <img
+                  key={layer.id}
+                  src={layer.imageUrl}
+                  alt=""
+                  draggable={false}
+                  className={`absolute cursor-move select-none touch-none ${selectedId === layer.id ? 'outline outline-2 outline-offset-2 outline-[#007722]' : ''}`}
+                  style={{
+                    left: `${(layer.x / doc.width) * 100}%`,
+                    top: `${(layer.y / doc.height) * 100}%`,
+                    width: `${(layer.width / doc.width) * 100}%`,
+                    transform: `translate(-50%, -50%) rotate(${layer.rotation}deg)`,
+                    zIndex: layer.z,
+                    filter: outlinePx > 0 ? outlineFilter(layer.outline.color, outlinePx) : undefined,
+                  }}
+                  onPointerDown={(event) => beginDrag(event, layer)}
+                  onPointerMove={onDrag}
+                  onPointerUp={endDrag}
+                  onPointerCancel={endDrag}
+                />
+              )
+            })}
+            {selected && (
+              <div
+                className="pointer-events-none absolute"
+                style={{
+                  left: `${(selected.x / doc.width) * 100}%`,
+                  top: `${(selected.y / doc.height) * 100}%`,
+                  width: `${(selected.width / doc.width) * 100}%`,
+                  aspectRatio: `${selected.aspect}`,
+                  transform: `translate(-50%, -50%) rotate(${selected.rotation}deg)`,
+                  zIndex: 9999,
+                }}
+              >
+                <div className="absolute inset-0 border border-[#007722]/60" />
+                <button
+                  type="button"
+                  className="pointer-events-auto absolute -left-3 -top-3 flex size-7 touch-none items-center justify-center rounded-full border bg-white text-[#007722] shadow"
+                  aria-label="旋转贴纸"
+                  onPointerDown={(event) => beginTransform(event, selected, 'rotate')}
+                  onPointerMove={onTransform}
+                  onPointerUp={endTransform}
+                  onPointerCancel={endTransform}
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <RotateCw className="size-3.5" />
+                </button>
+                <button
+                  type="button"
+                  className="pointer-events-auto absolute -bottom-3 -right-3 flex size-7 touch-none items-center justify-center rounded-full border bg-white text-[#007722] shadow"
+                  aria-label="缩放贴纸"
+                  onPointerDown={(event) => beginTransform(event, selected, 'scale')}
+                  onPointerMove={onTransform}
+                  onPointerUp={endTransform}
+                  onPointerCancel={endTransform}
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <Maximize2 className="size-3.5" />
+                </button>
               </div>
             )}
           </div>
           <p className="text-xs text-muted-foreground">
-            画布 {doc.width} × {doc.height} · 贴纸 {doc.layers.length} 张。拖动贴纸调整位置，右侧面板调大小、旋转与描边。
+            画布 {doc.width} × {doc.height} · 贴纸 {doc.layers.length} 张。拖动贴纸调整位置，选中后用左上角按钮旋转、右下角按钮缩放。
           </p>
         </div>
 
         <div className="space-y-3">
-          {selected ? (
-            <div className="space-y-3 rounded-lg border p-3">
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-medium">选中的贴纸</span>
-                <Button type="button" size="icon" variant="ghost" onClick={() => removeLayer(selected.id)} aria-label="删除贴纸">
-                  <Trash2 className="size-4" />
-                </Button>
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="wall-scale">大小 {Math.round((selected.width / doc.width) * 100)}%</Label>
-                <input
-                  id="wall-scale"
-                  type="range"
-                  min={5}
-                  max={100}
-                  value={Math.round((selected.width / doc.width) * 100)}
-                  onChange={(event) => {
-                    const width = Math.round((Number(event.target.value) / 100) * doc.width)
-                    updateLayer(selected.id, { width })
-                  }}
-                  className="w-full"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="wall-rotate">旋转 {Math.round(selected.rotation)}°</Label>
-                <input
-                  id="wall-rotate"
-                  type="range"
-                  min={-180}
-                  max={180}
-                  value={Math.round(selected.rotation)}
-                  onChange={(event) => updateLayer(selected.id, { rotation: Number(event.target.value) })}
-                  className="w-full"
-                />
-              </div>
-              <div className="space-y-2">
-                <label className="flex items-center gap-2 text-sm">
+          <div className="rounded-lg border p-3">
+            {selected ? (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-medium">选中的贴纸</p>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="size-8"
+                      onClick={() => resetLayer(selected.id)}
+                      aria-label="恢复默认大小与旋转"
+                      title="恢复默认大小与旋转"
+                    >
+                      <RotateCcw className="size-4" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="size-8 text-destructive"
+                      onClick={() => removeLayer(selected.id)}
+                      aria-label="从画布移除"
+                    >
+                      <Trash2 className="size-4" />
+                    </Button>
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <Label>大小</Label>
+                    <span className="tabular-nums text-muted-foreground">{Math.round((selected.width / doc.width) * 100)}%</span>
+                  </div>
                   <input
-                    type="checkbox"
-                    checked={selected.outline.enabled}
-                    onChange={(event) => updateLayer(selected.id, { outline: { ...selected.outline, enabled: event.target.checked } })}
-                  />
-                  描边
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="color"
-                    value={selected.outline.color}
-                    onChange={(event) => updateLayer(selected.id, { outline: { ...selected.outline, color: event.target.value } })}
-                    disabled={!selected.outline.enabled}
-                    className="h-7 w-9 rounded border"
-                    aria-label="描边颜色"
-                  />
-                  <Input
-                    type="number"
-                    min={1}
-                    max={60}
-                    value={selected.outline.width}
-                    onChange={(event) => updateLayer(selected.id, { outline: { ...selected.outline, width: Math.max(1, Math.min(60, Number(event.target.value) || 1)) } })}
-                    disabled={!selected.outline.enabled}
-                    className="h-7 w-16"
-                    aria-label="描边宽度"
+                    type="range"
+                    min={5}
+                    max={100}
+                    value={Math.round((selected.width / doc.width) * 100)}
+                    onChange={(event) => updateLayer(selected.id, { width: Math.round((Number(event.target.value) / 100) * doc.width) })}
+                    className="w-full accent-[#007722]"
+                    aria-label="贴纸大小"
                   />
                 </div>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <Label>旋转</Label>
+                    <span className="tabular-nums text-muted-foreground">{selected.rotation}°</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-180}
+                    max={180}
+                    value={selected.rotation}
+                    onChange={(event) => updateLayer(selected.id, { rotation: Number(event.target.value) })}
+                    className="w-full accent-[#007722]"
+                    aria-label="贴纸旋转"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="flex items-center gap-2 text-xs font-medium">
+                    <input
+                      type="checkbox"
+                      checked={selected.outline.enabled}
+                      onChange={(event) =>
+                        updateLayer(selected.id, { outline: { ...selected.outline, enabled: event.target.checked } })
+                      }
+                    />
+                    描边
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={selected.outline.color}
+                      onChange={(event) =>
+                        updateLayer(selected.id, { outline: { ...selected.outline, color: event.target.value } })
+                      }
+                      className="h-7 w-9 rounded border"
+                      aria-label="描边颜色"
+                    />
+                    <Input
+                      type="number"
+                      min={1}
+                      max={MAX_OUTLINE_WIDTH}
+                      value={selected.outline.width}
+                      onChange={(event) =>
+                        updateLayer(selected.id, {
+                          outline: {
+                            ...selected.outline,
+                            width: clamp(Math.round(Number(event.target.value) || 1), 1, MAX_OUTLINE_WIDTH),
+                          },
+                        })
+                      }
+                      className="h-7 w-20"
+                      aria-label="描边宽度"
+                    />
+                    <span className="text-xs text-muted-foreground">px（画布）</span>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <Button type="button" size="sm" variant="outline" onClick={() => moveZ(selected.id, 'up')}>
+                    <ChevronUp className="size-3.5" /> 上移一层
+                  </Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => moveZ(selected.id, 'down')}>
+                    <ChevronDown className="size-3.5" /> 下移一层
+                  </Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => moveZ(selected.id, 'top')}>
+                    置于顶层
+                  </Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => moveZ(selected.id, 'bottom')}>
+                    置于底层
+                  </Button>
+                </div>
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <Button type="button" size="sm" variant="outline" onClick={() => moveLayer(selected.id, 'front')}>
-                  <ChevronUp className="size-4" />上移一层
-                </Button>
-                <Button type="button" size="sm" variant="outline" onClick={() => moveLayer(selected.id, 'back')}>
-                  <ChevronDown className="size-4" />下移一层
-                </Button>
-                <Button type="button" size="sm" variant="outline" onClick={() => moveLayer(selected.id, 'top')}>置于顶层</Button>
-                <Button type="button" size="sm" variant="outline" onClick={() => moveLayer(selected.id, 'bottom')}>置于底层</Button>
-              </div>
-            </div>
-          ) : (
-            <p className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">点选画布上的贴纸可调整大小、旋转、描边与层次。</p>
-          )}
+            ) : (
+              <p className="py-6 text-center text-xs text-muted-foreground">点击画布上的贴纸，可调整大小、旋转、描边与层级。</p>
+            )}
+          </div>
 
-          <div className="space-y-2 border-t pt-3">
-            <div className="flex gap-2">
-              <Input placeholder="按电影名筛选" value={movieQuery} onChange={(event) => setMovieQuery(event.target.value)} />
-              <Input placeholder="按 tag 筛选" value={tagQuery} onChange={(event) => setTagQuery(event.target.value)} />
+          <div className="rounded-lg border">
+            <div className="flex border-b">
+              <button
+                type="button"
+                onClick={() => setPanel('library')}
+                className={`flex-1 px-3 py-2 text-sm ${panel === 'library' ? 'border-b-2 border-[#007722] font-medium text-[#007722]' : 'text-muted-foreground'}`}
+              >
+                贴纸库
+              </button>
+              <button
+                type="button"
+                onClick={() => setPanel('placed')}
+                className={`flex-1 px-3 py-2 text-sm ${panel === 'placed' ? 'border-b-2 border-[#007722] font-medium text-[#007722]' : 'text-muted-foreground'}`}
+              >
+                已贴贴纸 {doc.layers.length}
+              </button>
             </div>
-            {libraryLoading ? (
-              <p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="size-3 animate-spin" />正在加载贴纸库</p>
-            ) : libraryError ? (
-              <p className="text-xs text-destructive">贴纸库暂不可用：{libraryError}</p>
-            ) : null}
-            {localStickers.length > 0 && (
-              <div className="space-y-1">
-                <p className="text-xs font-medium">刚生成的贴纸（未上传）</p>
-                <div className="flex gap-2 overflow-x-auto pb-1">
-                  {localStickers.map((sticker) => (
+
+            {panel === 'placed' ? (
+              <div className="max-h-80 space-y-1.5 overflow-y-auto p-2">
+                {placedLayers.length === 0 && <p className="p-2 text-xs text-muted-foreground">画布上还没有贴纸。</p>}
+                {placedLayers.map((layer) => (
+                  <div
+                    key={layer.id}
+                    className={`flex items-center gap-2 rounded border p-1.5 ${selectedId === layer.id ? 'border-[#007722] bg-[#007722]/5' : ''}`}
+                  >
                     <button
-                      key={sticker.key}
                       type="button"
-                      onClick={() => void addSticker({ pictureId: sticker.pictureId, aspect: sticker.aspect, local: true, blob: sticker.blob })}
-                      className="size-14 shrink-0 rounded border bg-muted/30 p-0.5 hover:border-[#007722]"
-                      title={sticker.label}
+                      onClick={() => setSelectedId(layer.id)}
+                      className="size-10 shrink-0 overflow-hidden rounded bg-muted/40 p-0.5"
+                      aria-label="选中画布上的贴纸"
                     >
-                      <LocalStickerImage blob={sticker.blob} alt={sticker.label} />
+                      <img src={layer.imageUrl} alt="" className="h-full w-full object-contain" />
                     </button>
-                  ))}
+                    <div className="min-w-0 flex-1 text-xs">
+                      <p className="truncate">贴纸 {layer.pictureId.slice(0, 8)}…</p>
+                      <p className="text-muted-foreground">
+                        {Math.round((layer.width / doc.width) * 100)}% · {layer.rotation}° · 第 {layer.z} 层
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="size-7 text-destructive"
+                      onClick={() => removeLayer(layer.id)}
+                      aria-label="从已贴贴纸中移除"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="space-y-2 p-2">
+                <div className="space-y-2">
+                  <Input
+                    value={movieQuery}
+                    onChange={(event) => setMovieQuery(event.target.value)}
+                    placeholder="按电影名筛选"
+                    className="h-8"
+                    aria-label="按电影名筛选贴纸"
+                  />
+                  <div className="flex gap-2">
+                    <Input
+                      value={tagQuery}
+                      onChange={(event) => setTagQuery(event.target.value)}
+                      placeholder="按 tag 筛选"
+                      className="h-8"
+                      aria-label="按 tag 筛选贴纸"
+                    />
+                    <Button type="button" size="sm" onClick={() => void loadLibrary()}>
+                      筛选
+                    </Button>
+                  </div>
+                </div>
+
+                {workbench.shots.some((shot) => shot.sticker) && (
+                  <div className="space-y-1">
+                    <p className="text-xs text-muted-foreground">刚生成的贴纸（未上传）</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {workbench.shots
+                        .filter((shot) => shot.sticker)
+                        .map((shot) => (
+                          <button
+                            key={shot.id}
+                            type="button"
+                            title={shot.name}
+                            onClick={() =>
+                              void addSticker({
+                                pictureId: `local-${shot.id}`,
+                                imageUrl: shot.previewUrl,
+                                aspect: shot.width / shot.height,
+                                local: true,
+                              })
+                            }
+                            className={`size-12 rounded border bg-muted/40 p-0.5 ${pendingDuplicate === `local-${shot.id}` ? 'border-orange-500 ring-1 ring-orange-500' : ''}`}
+                          >
+                            <LocalStickerImage blob={shot.sticker!.blob} alt={shot.name} />
+                          </button>
+                        ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-1">
+                  <p className="text-xs text-muted-foreground">贴纸库</p>
+                  {libraryLoading && (
+                    <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                      <Loader2 className="size-3 animate-spin" /> 加载中…
+                    </p>
+                  )}
+                  {libraryError && <p className="text-xs text-destructive">{libraryError}</p>}
+                  {!libraryLoading && !libraryError && library.length === 0 && (
+                    <p className="text-xs text-muted-foreground">还没有贴纸，试试先上传一张。</p>
+                  )}
+                  <div className="grid max-h-64 grid-cols-4 gap-1.5 overflow-y-auto">
+                    {library.map((sticker) => (
+                      <button
+                        key={sticker.pictureId}
+                        type="button"
+                        onClick={() =>
+                          void addSticker({
+                            pictureId: sticker.pictureId,
+                            imageUrl: sticker.imageUrl,
+                            aspect: sticker.width / sticker.height,
+                          })
+                        }
+                        className={`aspect-square overflow-hidden rounded border bg-[repeating-conic-gradient(#e5e7eb_0_25%,#ffffff_0_50%)] bg-[length:10px_10px] p-0.5 ${pendingDuplicate === sticker.pictureId ? 'border-orange-500 ring-1 ring-orange-500' : ''}`}
+                        title={sticker.movieTitle ?? '未关联电影'}
+                      >
+                        <img src={sticker.thumbnailUrl} alt={sticker.movieTitle ?? '贴纸'} className="h-full w-full object-contain" loading="lazy" />
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             )}
-            <div className="space-y-1">
-              <p className="text-xs font-medium">贴纸库</p>
-              {library.length === 0 ? (
-                <p className="text-xs text-muted-foreground">还没有可用的公开贴纸，先去上方生成并上传几张。</p>
-              ) : (
-                <div className="grid grid-cols-4 gap-2">
-                  {library.map((sticker) => (
-                    <button
-                      key={sticker.pictureId}
-                      type="button"
-                      onClick={() => void addSticker({ pictureId: sticker.pictureId, imageUrl: sticker.imageUrl, aspect: sticker.width / Math.max(1, sticker.height) })}
-                      className="aspect-square rounded border bg-muted/30 p-0.5 hover:border-[#007722]"
-                      title={sticker.movieTitle ?? sticker.ownerName}
-                    >
-                      <img src={sticker.thumbnailUrl} alt={sticker.movieTitle ?? '贴纸'} className="size-full object-contain" loading="lazy" />
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
           </div>
         </div>
       </div>
 
-      <AlertDialog open={Boolean(exportDraft)} onOpenChange={(open) => { if (!open) setExportDraft(null) }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>贴纸画已生成</AlertDialogTitle>
-            <AlertDialogDescription asChild>
-              <div className="space-y-2 text-sm text-muted-foreground">
-                <p>JPEG 已下载到本地，图片标识为 {exportDraft?.pictureId}。</p>
-                <p>可以把这张贴纸画上传到「人人奥斯卡 → 贴纸画」，默认公开；也可以只留在本地。</p>
-              </div>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>暂不上传</AlertDialogCancel>
-            <AlertDialogAction onClick={(event) => { event.preventDefault(); void handleUpload() }} disabled={uploading}>
-              {uploading ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}
-              上传贴纸画
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      <div className="flex items-center gap-2 border-t pt-3 text-xs text-muted-foreground">
-        <Heart className="size-3" />
-        上传后其他影迷可以给贴纸画点赞；你也可以稍后在「人人奥斯卡」删除自己的贴纸画。
+      <div className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+        <p className="flex items-center gap-1">
+          <Heart className="size-3.5" /> 上传后其他影迷可以给贴纸画点赞；你也可以稍后在「人人奥斯卡」删除自己的贴纸画。
+        </p>
+        <p className="mt-1">贴纸画与关联信息默认公开；不上传时只保留在本机浏览器里。</p>
       </div>
+
+      <WallExportDialog
+        open={exportOpen}
+        onOpenChange={setExportOpen}
+        pictureId={exportDraft?.pictureId ?? null}
+        uploading={uploading}
+        onUpload={() => void handleUpload()}
+      />
     </div>
   )
+}
+
+function outlineFilter(color: string, radius: number): string {
+  const offsets: Array<[number, number]> = [
+    [radius, 0],
+    [-radius, 0],
+    [0, radius],
+    [0, -radius],
+    [radius * 0.7, radius * 0.7],
+    [-radius * 0.7, radius * 0.7],
+    [radius * 0.7, -radius * 0.7],
+    [-radius * 0.7, -radius * 0.7],
+  ]
+  return offsets.map(([x, y]) => `drop-shadow(${x.toFixed(3)}px ${y.toFixed(3)}px 0 ${color})`).join(' ')
 }
