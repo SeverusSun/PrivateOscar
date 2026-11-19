@@ -81,7 +81,7 @@
 
   log.push('add first: ' + (await addLocal()) + ' -> ' + (await waitFor('贴纸 1 张', 30000)))
   const handles = Boolean(document.querySelector('button[aria-label="旋转贴纸"]')) && Boolean(document.querySelector('button[aria-label="缩放贴纸"]'))
-  log.push('handles: ' + handles + ' reset: ' + Boolean(document.querySelector('button[aria-label="恢复默认大小与旋转"]')))
+  log.push('handles: ' + handles + ' reset size: ' + Boolean(document.querySelector('button[aria-label="恢复默认大小"]')) + ' reset rotate: ' + Boolean(document.querySelector('button[aria-label="恢复默认旋转"]')))
 
   // 已贴贴纸 tab
   buttonByText('已贴贴纸 1')?.click()
@@ -108,7 +108,9 @@
   // 恢复默认
   buttonByText('已贴贴纸 2')?.click()
   await sleep(300)
-  document.querySelector('button[aria-label="恢复默认大小与旋转"]')?.click()
+  document.querySelector('button[aria-label="恢复默认大小"]')?.click()
+  await sleep(400)
+  document.querySelector('button[aria-label="恢复默认旋转"]')?.click()
   await sleep(500)
   log.push('reset toast: ' + toasts())
 

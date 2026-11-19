@@ -195,9 +195,14 @@ export default function StickerWallCard({ workbench }: { workbench: StickerWorkb
     setSelectedId((current) => (current === id ? null : current))
   }
 
-  const resetLayer = (id: string) => {
-    updateLayer(id, { width: Math.round(doc.width * DEFAULT_LAYER_RATIO), rotation: 0 })
-    toast.success('已恢复默认大小与旋转')
+  const resetLayerWidth = (id: string) => {
+    updateLayer(id, { width: Math.round(doc.width * DEFAULT_LAYER_RATIO) })
+    toast.success('已恢复默认大小')
+  }
+
+  const resetLayerRotation = (id: string) => {
+    updateLayer(id, { rotation: 0 })
+    toast.success('已恢复默认旋转')
   }
 
   const moveZ = (id: string, direction: 'up' | 'down' | 'top' | 'bottom') => {
@@ -560,9 +565,20 @@ export default function StickerWallCard({ workbench }: { workbench: StickerWorkb
                       size="icon"
                       variant="ghost"
                       className="size-8"
-                      onClick={() => resetLayer(selected.id)}
-                      aria-label="恢复默认大小与旋转"
-                      title="恢复默认大小与旋转"
+                      onClick={() => resetLayerWidth(selected.id)}
+                      aria-label="恢复默认大小"
+                      title="恢复默认大小"
+                    >
+                      <Maximize2 className="size-4" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="size-8"
+                      onClick={() => resetLayerRotation(selected.id)}
+                      aria-label="恢复默认旋转"
+                      title="恢复默认旋转"
                     >
                       <RotateCcw className="size-4" />
                     </Button>

@@ -188,6 +188,9 @@ export default function AboutSection() {
         <p className="text-muted-foreground">
           本站为非商业个人项目；电影海报、评分等内容的版权归原作者所有。生成的海报仅供个人纪念与分享，请勿用于商业用途。
         </p>
+        <p className="text-muted-foreground">
+          「贴纸库」与贴纸画中的贴纸均由用户自行上传，本站不参与制作，不对贴纸内容、版权或肖像权承担责任；如发现侵权内容，可联系站点或上传者删除。
+        </p>
       </CollapsibleCard>
     </div>
   )

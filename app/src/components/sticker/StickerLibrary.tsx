@@ -197,6 +197,10 @@ export default function StickerLibrary() {
         </div>
       </form>
 
+      <p className="text-xs text-muted-foreground">
+        贴纸均由用户自行上传，本站不参与制作，也不对贴纸内容、版权或肖像权承担责任；如认为内容侵权，请联系上传者或站点删除。
+      </p>
+
       {loading ? (
         <div className="flex min-h-48 items-center justify-center text-muted-foreground"><Loader2 className="mr-2 size-5 animate-spin" />正在加载贴纸</div>
       ) : error ? (
