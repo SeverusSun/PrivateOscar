@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { toPng } from 'html-to-image'
-import { Download, Loader2 } from 'lucide-react'
+import { ListOrdered, Download, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -260,7 +260,19 @@ export default function TopSection() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="mx-auto max-w-6xl space-y-6 px-4">
+      <section className="flex flex-col gap-4 border-b pb-6 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h2 className="flex items-center gap-2 font-serif text-2xl font-bold text-[#1b4332]">
+            <ListOrdered className="h-6 w-6" />
+            Top榜
+          </h2>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            把 Top 榜评选排成榜单图片，可调名次、报头与文字样式，导出 JPEG 后上传到人人奥斯卡。
+          </p>
+        </div>
+      </section>
+
       {/* 导出设置 */}
       <div className="space-y-3 rounded-md border bg-card p-4">
         <div>

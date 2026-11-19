@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Award, Trash2, Crown, ImagePlus, PlusCircle, Pencil, ChevronUp, ChevronDown, CheckSquare, Search, GripVertical, MousePointerClick, Quote, FilePlus2 } from 'lucide-react'
+import { Vote, Award, Trash2, Crown, ImagePlus, PlusCircle, Pencil, ChevronUp, ChevronDown, CheckSquare, Search, GripVertical, MousePointerClick, Quote, FilePlus2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -995,7 +995,19 @@ export default function AwardsSection() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="mx-auto max-w-4xl space-y-6 px-4">
+      <section className="flex flex-col gap-4 border-b pb-6 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h2 className="flex items-center gap-2 font-serif text-2xl font-bold text-[#1b4332]">
+            <Vote className="h-6 w-6" />
+            评选
+          </h2>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            设置评选范围与奖项，逐项选出提名与获奖，并写下颁奖词；奥斯卡与 Top 榜的评选都从这里开始。
+          </p>
+        </div>
+      </section>
+
       <div className="rounded-md border bg-card p-4">
         <div className="mb-3 flex items-center gap-3">
           <h3 className="font-bold">评选模式</h3>
@@ -1271,7 +1283,7 @@ export default function AwardsSection() {
                     {collapsedIds.has(`top-${rank}`) ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
                   </button>
                 </div>
-                <div className="flex-1">
+                <div className="min-w-0 flex-1">
                   <TopCard rank={rank} collapsed={collapsedIds.has(`top-${rank}`)} />
                 </div>
               </div>
@@ -1546,7 +1558,7 @@ export default function AwardsSection() {
                 {collapsedIds.has(a.id) ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
               </button>
             </div>
-            <div className="flex-1">
+            <div className="min-w-0 flex-1">
               <AwardCard award={a} collapsed={collapsedIds.has(a.id)} />
             </div>
           </div>

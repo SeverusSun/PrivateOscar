@@ -68,12 +68,6 @@ export default function AboutSection() {
         <p>
           Private_Oscar（私人奥斯卡）—— 基于你的豆瓣书影音档案，举办一场完全属于你自己的电影奥斯卡，并生成可以分享的专属海报。
         </p>
-        <p>
-          GitHub Repo：
-          <a className="text-primary underline hover:text-primary/80" href="https://github.com/SeverusSun/PrivateOscar.git" target="_blank" rel="noreferrer">
-            https://github.com/SeverusSun/PrivateOscar.git
-          </a>
-        </p>
       </CollapsibleCard>
 
       <CollapsibleCard
@@ -85,12 +79,10 @@ export default function AboutSection() {
       >
         <p>本站作者：秋菊十二</p>
         <p>
-          豆瓣ID：232857659 · GitHub 主页：
-          <a className="text-primary underline hover:text-primary/80" href="https://github.com/SeverusSun" target="_blank" rel="noreferrer">
-            https://github.com/SeverusSun
-          </a>
+          豆瓣ID：232857659
         </p>
         <p>看的电影还不算多，但是真的很喜欢电影呀，欢迎大家交流！</p>
+        <p></p>
         <div className="flex justify-center">
           <Button variant="outline" className="min-h-11" onClick={() => setSupportOpen(true)}>
             <Heart className="mr-2 h-4 w-4" />
@@ -175,7 +167,6 @@ export default function AboutSection() {
       >
         <p>· 海报导出基于 html-to-image，在浏览器端完成图片渲染，无需后端。</p>
         <p>· 贴纸分割使用随站点发布的 ONNX 模型（slimSAM），优先 WebGPU、回退单线程 WASM，全部推理在浏览器内完成。</p>
-        <p>· 人物照片来自豆瓣演职员公开数据。</p>
       </CollapsibleCard>
 
       <CollapsibleCard

@@ -440,7 +440,19 @@ export default function PosterSection() {
   const defaultListSubtitle = career ? 'NOMINATIONS · CAREER' : `NOMINATIONS · ${year}${yearMode === 'release' ? '上映' : ''}`
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="mx-auto max-w-6xl space-y-6 px-4">
+      <section className="flex flex-col gap-4 border-b pb-6 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h2 className="flex items-center gap-2 font-serif text-2xl font-bold text-[#1b4332]">
+            <Trophy className="h-6 w-6" />
+            奥斯卡
+          </h2>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            把已完成的奥斯卡评选排成海报或完整名单，导出 JPEG 后可直接上传到人人奥斯卡。
+          </p>
+        </div>
+      </section>
+
       {/* 导出设置：合并为一个卡片 */}
       <div className="space-y-3 rounded-md border bg-card p-4">
         <div>
