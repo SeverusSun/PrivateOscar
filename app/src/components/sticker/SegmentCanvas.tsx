@@ -11,17 +11,35 @@ function parseHexColor(hex: string): [number, number, number] {
   return [(value >> 16) & 255, (value >> 8) & 255, value & 255]
 }
 
+type Point = { x: number; y: number }
+
 type Props = {
   shot: Shot
   disabled?: boolean
   maskColor?: string
+  brushActive?: boolean
+  brushSize?: number
   onPoint: (x: number, y: number, label: 0 | 1) => void
+  onBrushStart?: () => boolean
+  onBrush?: (from: Point, to: Point) => void
+  onBrushEnd?: () => void
 }
 
-export function SegmentCanvas({ shot, disabled, maskColor = DEFAULT_MASK_COLOR, onPoint }: Props) {
+export function SegmentCanvas({
+  shot,
+  disabled,
+  maskColor = DEFAULT_MASK_COLOR,
+  brushActive = false,
+  brushSize = 24,
+  onPoint,
+  onBrushStart,
+  onBrush,
+  onBrushEnd,
+}: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const strokeRef = useRef<Point | null>(null)
 
-  useEffect(() => {
+  const redraw = () => {
     const canvas = canvasRef.current
     if (!canvas) return
     canvas.width = shot.width
@@ -53,7 +71,37 @@ export function SegmentCanvas({ shot, disabled, maskColor = DEFAULT_MASK_COLOR, 
       context.strokeStyle = '#ffffff'
       context.stroke()
     }
-  }, [maskColor, shot])
+  }
+
+  useEffect(() => {
+    redraw()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [maskColor, shot, brushActive])
+
+  const toImage = (event: React.PointerEvent<HTMLCanvasElement>): Point | null => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    const x = Math.round(((event.clientX - rect.left) / rect.width) * shot.width)
+    const y = Math.round(((event.clientY - rect.top) / rect.height) * shot.height)
+    if (x < 0 || y < 0 || x >= shot.width || y >= shot.height) return null
+    return { x, y }
+  }
+
+  // 画笔拖动时直接在叠加层画圆，避免每次移动都整张重绘。
+  const paintOverlay = (from: Point, to: Point) => {
+    const context = canvasRef.current?.getContext('2d')
+    if (!context) return
+    const [red, green, blue] = parseHexColor(maskColor)
+    context.save()
+    context.strokeStyle = `rgba(${red}, ${green}, ${blue}, 0.35)`
+    context.fillStyle = context.strokeStyle
+    context.lineWidth = brushSize * 2
+    context.lineCap = 'round'
+    context.beginPath()
+    context.moveTo(from.x, from.y)
+    context.lineTo(to.x, to.y)
+    context.stroke()
+    context.restore()
+  }
 
   return (
     <div className="space-y-2">
@@ -65,19 +113,52 @@ export function SegmentCanvas({ shot, disabled, maskColor = DEFAULT_MASK_COLOR, 
         />
         <canvas
           ref={canvasRef}
-          className={`absolute inset-0 h-full w-full ${disabled ? 'cursor-progress' : 'cursor-crosshair'}`}
+          className={`absolute inset-0 h-full w-full ${disabled ? 'cursor-progress' : brushActive ? 'cursor-cell' : 'cursor-crosshair'}`}
           onPointerDown={(event) => {
             if (disabled) return
-            const rect = event.currentTarget.getBoundingClientRect()
-            const x = Math.round(((event.clientX - rect.left) / rect.width) * shot.width)
-            const y = Math.round(((event.clientY - rect.top) / rect.height) * shot.height)
-            if (x < 0 || y < 0 || x >= shot.width || y >= shot.height) return
-            onPoint(x, y, event.shiftKey ? 0 : 1)
+            const point = toImage(event)
+            if (!point) return
+            if (!brushActive) {
+              onPoint(point.x, point.y, event.shiftKey ? 0 : 1)
+              return
+            }
+            if (!onBrushStart?.()) return
+            try {
+              event.currentTarget.setPointerCapture(event.pointerId)
+            } catch {
+              // 合成指针事件（自动化测试）没有真实指针，捕获失败不影响绘制。
+            }
+            strokeRef.current = point
+            paintOverlay(point, point)
+            onBrush?.(point, point)
+          }}
+          onPointerMove={(event) => {
+            if (disabled || !brushActive || !strokeRef.current) return
+            const point = toImage(event)
+            if (!point) return
+            const from = strokeRef.current
+            paintOverlay(from, point)
+            onBrush?.(from, point)
+            strokeRef.current = point
+          }}
+          onPointerUp={() => {
+            if (!brushActive || !strokeRef.current) return
+            strokeRef.current = null
+            onBrushEnd?.()
+            redraw()
+          }}
+          onPointerCancel={() => {
+            if (!brushActive || !strokeRef.current) return
+            strokeRef.current = null
+            onBrushEnd?.()
+            redraw()
           }}
         />
       </div>
       <p className="text-xs text-muted-foreground">
-        点击主体添加保留点（绿），Shift 点击添加排除点（红）。每次点选都会重新分割。
+        {brushActive
+          ? `画笔 ${brushSize}px：在画面上涂抹可把像素并入蒙版，松手算一步，可逐步撤销。`
+          : '点击主体添加保留点（绿），Shift 点击添加排除点（红）。每次点选都会重新分割。'}
       </p>
     </div>
   )

@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { Download, ImagePlus, Loader2, Sparkles, Trash2, Upload, X } from 'lucide-react'
+import { Download, ImagePlus, Loader2, Paintbrush, Sparkles, Trash2, Undo2, Upload, X } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { DEFAULT_MASK_COLOR, SegmentCanvas } from '@/components/sticker/SegmentCanvas'
-import { StickerStrip } from '@/components/sticker/StickerStrip'
+import { StickerNav, StickerThumbnails } from '@/components/sticker/StickerStrip'
 import { useCommunityAuth } from '@/lib/communityAuthContext'
 import { communityApi } from '@/lib/communityApi'
 import { enrichDetails, searchDoubanMovies, searchResultToEntry, type DoubanSearchResult } from '@/lib/douban'
@@ -43,11 +43,29 @@ export default function StickerGenerateCard({ workbench }: { workbench: StickerW
   const [maskColor, setMaskColor] = useState(() => localStorage.getItem('po-sticker-mask-color') ?? DEFAULT_MASK_COLOR)
   const [uploading, setUploading] = useState(false)
   const [batch, setBatch] = useState<string | null>(null)
+  const [tool, setTool] = useState<'point' | 'brush'>('point')
+  const [brushSize, setBrushSize] = useState(() => Number(localStorage.getItem('po-sticker-brush-size')) || 24)
+  const [clearArmed, setClearArmed] = useState(false)
+  const clearTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => { localStorage.setItem('po-sticker-mask-color', maskColor) }, [maskColor])
+  useEffect(() => { localStorage.setItem('po-sticker-brush-size', String(brushSize)) }, [brushSize])
+  useEffect(() => () => { if (clearTimer.current) clearTimeout(clearTimer.current) }, [])
+
+  const requestClear = () => {
+    if (!clearArmed) {
+      setClearArmed(true)
+      if (clearTimer.current) clearTimeout(clearTimer.current)
+      clearTimer.current = setTimeout(() => setClearArmed(false), 4000)
+      toast.warning('再次点击「清空截图」将删除全部已导入截图')
+      return
+    }
+    if (clearTimer.current) clearTimeout(clearTimer.current)
+    setClearArmed(false)
+    void workbench.clearShots()
+  }
 
   const current = workbench.shots.find((shot) => shot.id === workbench.currentId) ?? workbench.shots[0] ?? null
-  const ready = workbench.shots.filter((shot) => shot.status === 'ready').length
   const uploaded = workbench.shots.filter((shot) => shot.uploaded).length
 
   // 豆瓣词条联想：只认点选结果，自由文本不算关联电影。
@@ -230,20 +248,28 @@ export default function StickerGenerateCard({ workbench }: { workbench: StickerW
             导入电影截图
           </Button>
           {workbench.shots.length > 0 && (
-            <>
-              <Button type="button" variant="outline" onClick={() => void workbench.clearShots()} disabled={uploading}>
-                <Trash2 className="size-4" />
-                清空截图
-              </Button>
-              <Badge variant="secondary">已编码 {ready}/{workbench.shots.length}</Badge>
-              {uploaded > 0 && <Badge variant="secondary">已上传 {uploaded}</Badge>}
-            </>
+            <Button
+              type="button"
+              variant={clearArmed ? 'destructive' : 'outline'}
+              className="min-h-11"
+              onClick={requestClear}
+              disabled={uploading}
+            >
+              <Trash2 className="size-4" />
+              {clearArmed ? '再次点击确认' : '清空截图'}
+            </Button>
           )}
+          {uploaded > 0 && <Badge variant="secondary">已上传 {uploaded}</Badge>}
           {workbench.busy && (
             <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
               <Loader2 className="size-4 animate-spin" />
               {workbench.busy}
             </span>
+          )}
+          {workbench.shots.length > 0 && (
+            <div className="ml-auto min-w-0 max-w-full">
+              <StickerThumbnails shots={workbench.shots} currentId={current?.id ?? null} onSelect={workbench.setCurrentId} />
+            </div>
           )}
         </div>
 
@@ -262,8 +288,6 @@ export default function StickerGenerateCard({ workbench }: { workbench: StickerW
           </p>
         ) : (
           <>
-            <StickerStrip shots={workbench.shots} currentId={current?.id ?? null} onSelect={workbench.setCurrentId} />
-
             {current && (
               <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_280px]">
                 <div className="space-y-3">
@@ -271,9 +295,57 @@ export default function StickerGenerateCard({ workbench }: { workbench: StickerW
                     shot={current}
                     disabled={Boolean(workbench.busy) || uploading}
                     maskColor={maskColor}
+                    brushActive={tool === 'brush'}
+                    brushSize={brushSize}
                     onPoint={(x, y, label) => void workbench.addPoint(current.id, x, y, label)}
+                    onBrushStart={() => workbench.beginMaskStroke(current.id)}
+                    onBrush={(from, to) => workbench.paintMask(current.id, from.x, from.y, to.x, to.y, brushSize)}
+                    onBrushEnd={() => workbench.commitMaskStroke(current.id)}
                   />
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex overflow-hidden rounded-md border">
+                      {(['point', 'brush'] as const).map((option) => (
+                        <button
+                          key={option}
+                          type="button"
+                          onClick={() => setTool(option)}
+                          aria-pressed={tool === option}
+                          className={`px-2.5 py-1.5 text-xs ${tool === option ? 'bg-[#007722] text-white' : 'bg-background text-muted-foreground hover:text-foreground'}`}
+                        >
+                          {option === 'point' ? '点选' : '画笔'}
+                        </button>
+                      ))}
+                    </div>
+                    {tool === 'brush' && (
+                      <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <Paintbrush className="size-3.5" />
+                        画笔大小
+                        <input
+                          type="range"
+                          min={4}
+                          max={160}
+                          step={2}
+                          value={brushSize}
+                          onChange={(event) => setBrushSize(Number(event.target.value))}
+                          className="w-24 accent-[#007722]"
+                          aria-label="画笔大小"
+                        />
+                        <span className="w-9 tabular-nums">{brushSize}px</span>
+                      </label>
+                    )}
+                    {tool === 'brush' && !current.mask && (
+                      <span className="text-xs text-orange-600">先点选主体生成蒙版，再用画笔补充</span>
+                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => workbench.undoMaskStroke(current.id)}
+                      disabled={!current.mask || !workbench.canUndoMask(current.id)}
+                    >
+                      <Undo2 className="size-4" />
+                      撤销画笔
+                    </Button>
                     <Button type="button" size="sm" variant="outline" onClick={() => void workbench.undoPoint(current.id)} disabled={current.points.length === 0}>
                       撤销点
                     </Button>
@@ -432,6 +504,7 @@ export default function StickerGenerateCard({ workbench }: { workbench: StickerW
                         批量上传
                       </Button>
                     </div>
+                    <StickerNav shots={workbench.shots} currentId={current?.id ?? null} onSelect={workbench.setCurrentId} />
                     {batch && <p className="text-xs text-muted-foreground">{batch}</p>}
                     <p className="text-xs text-muted-foreground">
                       {user ? `已登录：${user.displayName}` : '上传前需要登录社区账号。'}

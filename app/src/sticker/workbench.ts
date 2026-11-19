@@ -4,8 +4,10 @@ import type { EngineReady, SegmentResult } from '@/sticker/engine/protocol'
 import type { StickerPoint } from '@/sticker/types'
 import { deleteShot, putShot } from '@/sticker/db'
 import { DEFAULT_OUTLINE, buildStickerPng, type StickerOutline, type StickerPng } from '@/lib/sticker/export'
+import { paintMaskStroke } from '@/lib/sticker/maskPaint'
 
 export const MAX_IMPORT_EDGE = 2048
+const MASK_HISTORY_LIMIT = 20
 
 export type ShotStatus = 'queued' | 'encoding' | 'ready' | 'error'
 
@@ -36,6 +38,7 @@ export function useStickerWorkbench() {
   const queue = useRef<string[]>([])
   const pumping = useRef(false)
   const shotsRef = useRef<Shot[]>([])
+  const maskHistory = useRef(new Map<string, Uint8ClampedArray[]>())
   const [engine, setEngine] = useState<EngineReady | null>(null)
   const [shots, setShots] = useState<Shot[]>([])
   const [currentId, setCurrentId] = useState<string | null>(null)
@@ -144,6 +147,7 @@ export function useStickerWorkbench() {
     if (removed) URL.revokeObjectURL(removed.previewUrl)
     bitmaps.current.get(id)?.close()
     bitmaps.current.delete(id)
+    maskHistory.current.delete(id)
     await deleteShot(id).catch(() => undefined)
     setShots((list) => list.filter((shot) => shot.id !== id))
     setCurrentId((current) => (current === id ? null : current))
@@ -153,6 +157,7 @@ export function useStickerWorkbench() {
     queue.current = []
     for (const bitmap of bitmaps.current.values()) bitmap.close()
     bitmaps.current.clear()
+    maskHistory.current.clear()
     const ids = shotsRef.current.map((shot) => shot.id)
     for (const shot of shotsRef.current) URL.revokeObjectURL(shot.previewUrl)
     setShots([])
@@ -187,6 +192,7 @@ export function useStickerWorkbench() {
         await encodeShot(id)
         result = await client.segment(id, points)
       }
+      maskHistory.current.delete(id)
       patchShot(id, { mask: result, segmentMs: result.segmentMs, points, sticker: undefined })
     } catch (cause) {
       setError(errorMessage(cause))
@@ -213,8 +219,44 @@ export function useStickerWorkbench() {
   }, [patchShot, runSegment])
 
   const clearPoints = useCallback(async (id: string) => {
+    maskHistory.current.delete(id)
     patchShot(id, { points: [], mask: undefined, sticker: undefined })
   }, [patchShot])
+
+  // 画笔：按下时先快照蒙版，撤销时整步回退。
+  const beginMaskStroke = useCallback((id: string) => {
+    const shot = shotsRef.current.find((item) => item.id === id)
+    const mask = shot?.mask?.masks[0]
+    if (!shot || !mask) return false
+    const stack = maskHistory.current.get(id) ?? []
+    stack.push(new Uint8ClampedArray(mask.alpha))
+    if (stack.length > MASK_HISTORY_LIMIT) stack.shift()
+    maskHistory.current.set(id, stack)
+    return true
+  }, [])
+
+  const paintMask = useCallback((id: string, fromX: number, fromY: number, toX: number, toY: number, radius: number) => {
+    const shot = shotsRef.current.find((item) => item.id === id)
+    const mask = shot?.mask?.masks[0]
+    if (!shot || !mask) return
+    paintMaskStroke(mask.alpha, shot.width, shot.height, fromX, fromY, toX, toY, radius)
+  }, [])
+
+  const commitMaskStroke = useCallback((id: string) => {
+    const shot = shotsRef.current.find((item) => item.id === id)
+    if (!shot?.mask) return
+    patchShot(id, { mask: { ...shot.mask }, sticker: undefined })
+  }, [patchShot])
+
+  const undoMaskStroke = useCallback((id: string) => {
+    const shot = shotsRef.current.find((item) => item.id === id)
+    const previous = maskHistory.current.get(id)?.pop()
+    if (!shot?.mask || !previous) return
+    shot.mask.masks[0].alpha.set(previous)
+    patchShot(id, { mask: { ...shot.mask }, sticker: undefined })
+  }, [patchShot])
+
+  const canUndoMask = useCallback((id: string) => (maskHistory.current.get(id)?.length ?? 0) > 0, [])
 
   const generate = useCallback(async (id: string, outline: StickerOutline = DEFAULT_OUTLINE) => {
     const shot = shotsRef.current.find((item) => item.id === id)
@@ -244,6 +286,11 @@ export function useStickerWorkbench() {
     addPoint,
     undoPoint,
     clearPoints,
+    beginMaskStroke,
+    paintMask,
+    commitMaskStroke,
+    undoMaskStroke,
+    canUndoMask,
     reEncode,
     generate,
   }

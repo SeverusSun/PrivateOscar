@@ -394,7 +394,7 @@ export default function StickerWallCard({ workbench }: { workbench: StickerWorkb
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex items-center gap-1">
-          <span className="text-xs text-muted-foreground">画布比例</span>
+          <span className="whitespace-nowrap text-xs text-muted-foreground">画布比例</span>
           {(Object.keys(WALL_PRESETS) as WallPreset[]).map((preset) => (
             <Button
               key={preset}
@@ -410,7 +410,7 @@ export default function StickerWallCard({ workbench }: { workbench: StickerWorkb
           ))}
         </div>
         <div className="flex items-center gap-1">
-          <span className="text-xs text-muted-foreground">画布大小</span>
+          <span className="whitespace-nowrap text-xs text-muted-foreground">画布大小</span>
           {presetOptions.map((option) => {
             const value = `${option.width}x${option.height}`
             const active = doc.width === option.width && doc.height === option.height
@@ -431,7 +431,7 @@ export default function StickerWallCard({ workbench }: { workbench: StickerWorkb
         </div>
         <div className="flex items-center gap-2">
           <Label htmlFor="wall-background" className="text-xs text-muted-foreground">
-            底色
+            <span className="whitespace-nowrap">底色</span>
           </Label>
           <input
             id="wall-background"
