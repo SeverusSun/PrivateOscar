@@ -346,3 +346,34 @@ describe('贴纸画', () => {
     expect(response.json().error).toContain('JPEG')
   })
 })
+
+describe('贴纸使用量', () => {
+  it('导出上报后累加，并按使用量排序', async () => {
+    const cookie = await register()
+    const first = await uploadSticker(cookie)
+    const second = await uploadSticker(cookie)
+    const firstId = first.json().sticker.pictureId
+    expect(second.statusCode).toBe(201)
+
+    const report = await app.inject({
+      method: 'POST',
+      url: '/api/community/stickers/usage',
+      payload: { pictureIds: [firstId, firstId] },
+    })
+    expect(report.statusCode).toBe(200)
+    expect(report.json().updated).toBe(1)
+    expect((await prisma.sticker.findUnique({ where: { pictureId: firstId } }))?.useCount).toBe(1)
+
+    const sorted = await app.inject({ method: 'GET', url: '/api/community/stickers?sort=uses' })
+    expect(sorted.json().items[0].pictureId).toBe(firstId)
+    expect(sorted.json().items[0].useCount).toBe(1)
+    expect(sorted.json().items[1].useCount).toBe(0)
+
+    const invalid = await app.inject({
+      method: 'POST',
+      url: '/api/community/stickers/usage',
+      payload: { pictureIds: [] },
+    })
+    expect(invalid.statusCode).toBe(400)
+  })
+})

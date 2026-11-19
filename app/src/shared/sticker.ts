@@ -85,9 +85,13 @@ export const stickerQuerySchema = z.object({
   movieTitle: z.string().trim().max(300).optional(),
   owner: z.string().trim().min(1).max(100).optional(),
   mine: z.enum(['1']).optional(),
-  sort: z.enum(['likes', 'new']).default('new'),
+  sort: z.enum(['likes', 'uses', 'new']).default('new'),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(48).default(STICKER_LIMITS.pageSize),
+})
+
+export const stickerUsageSchema = z.object({
+  pictureIds: z.array(pictureIdSchema).min(1).max(99),
 })
 
 export const wallQuerySchema = z.object({

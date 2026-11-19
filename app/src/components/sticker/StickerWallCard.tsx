@@ -73,6 +73,7 @@ export default function StickerWallCard({ workbench }: { workbench: StickerWorkb
   const [library, setLibrary] = useState<CommunitySticker[]>([])
   const [libraryLoading, setLibraryLoading] = useState(false)
   const [libraryError, setLibraryError] = useState<string | null>(null)
+  const [librarySort, setLibrarySort] = useState<'likes' | 'uses'>('likes')
   const [movieQuery, setMovieQuery] = useState('')
   const [tagQuery, setTagQuery] = useState('')
   const [panel, setPanel] = useState<'library' | 'placed'>('library')
@@ -124,14 +125,14 @@ export default function StickerWallCard({ workbench }: { workbench: StickerWorkb
     }
   }, [doc.layers, images])
 
-  const loadLibrary = async () => {
+  const loadLibrary = async (sort: 'likes' | 'uses' = librarySort) => {
     setLibraryLoading(true)
     setLibraryError(null)
     try {
       const response = await communityApi.stickers({
         movieTitle: movieQuery.trim() || undefined,
         tag: tagQuery.trim() || undefined,
-        sort: 'likes',
+        sort,
         page: 1,
         pageSize: 24,
       })
@@ -144,7 +145,7 @@ export default function StickerWallCard({ workbench }: { workbench: StickerWorkb
   }
 
   useEffect(() => {
-    void loadLibrary()
+    void loadLibrary('likes')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -352,6 +353,9 @@ export default function StickerWallCard({ workbench }: { workbench: StickerWorkb
     try {
       const { blob } = await renderWallJpeg(doc, images, pictureId)
       downloadBlob(blob, `sticker-wall-${pictureId}.jpg`)
+      // 导出成功后累计使用量：只统计来自贴纸库的贴纸，本地未上传的跳过。
+      const usedIds = [...new Set(doc.layers.filter((layer) => !layer.local).map((layer) => layer.pictureId))]
+      if (usedIds.length > 0) void communityApi.recordStickerUsage(usedIds).catch(() => undefined)
       setExportDraft({ blob, pictureId })
       setExportOpen(true)
     } catch (cause) {
@@ -790,7 +794,22 @@ export default function StickerWallCard({ workbench }: { workbench: StickerWorkb
                 )}
 
                 <div className="space-y-1">
-                  <p className="text-xs text-muted-foreground">贴纸库</p>
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs text-muted-foreground">贴纸库</p>
+                    <div className="flex items-center gap-1">
+                      {(['likes', 'uses'] as const).map((option) => (
+                        <button
+                          key={option}
+                          type="button"
+                          onClick={() => { setLibrarySort(option); void loadLibrary(option) }}
+                          className={`rounded px-2 py-0.5 text-xs ${librarySort === option ? 'bg-[#007722] text-white' : 'text-muted-foreground hover:text-foreground'}`}
+                          aria-pressed={librarySort === option}
+                        >
+                          {option === 'likes' ? '按点赞量' : '按使用量'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   {libraryLoading && (
                     <p className="flex items-center gap-1 text-xs text-muted-foreground">
                       <Loader2 className="size-3 animate-spin" /> 加载中…
@@ -813,7 +832,7 @@ export default function StickerWallCard({ workbench }: { workbench: StickerWorkb
                           })
                         }
                         className={`aspect-square overflow-hidden rounded border bg-[repeating-conic-gradient(#e5e7eb_0_25%,#ffffff_0_50%)] bg-[length:10px_10px] p-0.5 ${pendingDuplicate === sticker.pictureId ? 'border-orange-500 ring-1 ring-orange-500' : ''}`}
-                        title={sticker.movieTitle ?? '未关联电影'}
+                        title={`${sticker.movieTitle ?? '未关联电影'} · 用过 ${sticker.useCount} 次`}
                       >
                         <img src={sticker.thumbnailUrl} alt={sticker.movieTitle ?? '贴纸'} className="h-full w-full object-contain" loading="lazy" />
                       </button>

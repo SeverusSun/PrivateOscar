@@ -55,6 +55,7 @@ export interface CommunitySticker {
   width: number
   height: number
   likeCount: number
+  useCount: number
   likedByMe: boolean
   movieId: string | null
   movieTitle: string | null
@@ -171,6 +172,8 @@ export const communityApi = {
   likeSticker: (pictureId: string, liked: boolean) =>
     request<{ liked: boolean; likeCount: number }>(`/stickers/${pictureId}/like`, { method: liked ? 'DELETE' : 'POST' }),
   deleteSticker: (pictureId: string) => request<{ ok: true }>(`/stickers/${pictureId}`, { method: 'DELETE' }),
+  recordStickerUsage: (pictureIds: string[]) =>
+    request<{ updated: number }>('/stickers/usage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pictureIds }) }),
   patchSticker: (pictureId: string, patch: { movieId?: string | null; movieTitle?: string | null; addTags?: string[] }) =>
     request<{ sticker: CommunitySticker }>(`/stickers/${pictureId}`, {
       method: 'PATCH',

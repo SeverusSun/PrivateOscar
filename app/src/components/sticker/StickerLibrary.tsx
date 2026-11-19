@@ -20,7 +20,7 @@ export default function StickerLibrary() {
   const [movieInput, setMovieInput] = useState('')
   const [tagInput, setTagInput] = useState('')
   const [filters, setFilters] = useState({ movie: '', tag: '' })
-  const [sort, setSort] = useState<'likes' | 'new'>('likes')
+  const [sort, setSort] = useState<'likes' | 'uses' | 'new'>('likes')
   const [mine, setMine] = useState(false)
   const [page, setPage] = useState(1)
   const [items, setItems] = useState<CommunitySticker[]>([])
@@ -183,8 +183,9 @@ export default function StickerLibrary() {
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="sticker-sort">排序</Label>
-          <select id="sticker-sort" className={`${selectClass} w-full`} value={sort} onChange={(event) => { setSort(event.target.value as 'likes' | 'new'); setPage(1) }}>
+          <select id="sticker-sort" className={`${selectClass} w-full`} value={sort} onChange={(event) => { setSort(event.target.value as 'likes' | 'uses' | 'new'); setPage(1) }}>
             <option value="likes">点赞量</option>
+            <option value="uses">使用量</option>
             <option value="new">最新上传</option>
           </select>
         </div>
@@ -237,6 +238,7 @@ export default function StickerLibrary() {
                   {sticker.tags.slice(0, 3).map((tag) => <Badge key={tag} variant="secondary" className="text-xs">{tag}</Badge>)}
                   {sticker.tags.length > 3 && <span className="text-xs text-muted-foreground">+{sticker.tags.length - 3}</span>}
                 </div>
+                <p className="text-xs text-muted-foreground">用过 {sticker.useCount} 次</p>
                 <div className="flex items-center justify-between">
                   <span className="truncate text-xs text-muted-foreground">{sticker.ownerName}</span>
                   <Button variant={sticker.likedByMe ? 'default' : 'outline'} size="sm" onClick={() => void toggleLike(sticker)} disabled={liking === sticker.pictureId} aria-label={sticker.likedByMe ? '取消点赞' : '点赞'}>
@@ -277,6 +279,7 @@ export default function StickerLibrary() {
                 <Button variant={selected.likedByMe ? 'default' : 'outline'} onClick={() => void toggleLike(selected)} disabled={liking === selected.pictureId}>
                   <Heart className={`mr-2 size-4 ${selected.likedByMe ? 'fill-current' : ''}`} />{selected.likeCount} 个点赞
                 </Button>
+                <span className="text-xs text-muted-foreground">使用量 {selected.useCount} 次</span>
                 <Button variant="ghost" onClick={() => { void navigator.clipboard.writeText(selected.pictureId); toast.success('图片 UUID 已复制') }}>
                   <Copy className="mr-2 size-4" />复制 UUID
                 </Button>

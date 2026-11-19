@@ -14,6 +14,7 @@ import {
   stickerMetaSchema,
   stickerPatchSchema,
   stickerQuerySchema,
+  stickerUsageSchema,
   wallMetaSchema,
   wallQuerySchema,
 } from '../../app/src/shared/sticker.js'
@@ -48,6 +49,7 @@ function publicSticker(row: StickerRow, likedByMe = false) {
     width: row.width,
     height: row.height,
     likeCount: row.likeCount,
+    useCount: row.useCount,
     likedByMe,
     createdAt: row.createdAt.toISOString(),
     movieId: row.movieId,
@@ -272,7 +274,9 @@ export async function registerStickerRoutes(app: FastifyInstance): Promise<void>
     }
     const orderBy: Prisma.StickerOrderByWithRelationInput[] = query.sort === 'likes'
       ? [{ likeCount: 'desc' }, { createdAt: 'desc' }]
-      : [{ createdAt: 'desc' }]
+      : query.sort === 'uses'
+        ? [{ useCount: 'desc' }, { createdAt: 'desc' }]
+        : [{ createdAt: 'desc' }]
     const [total, stickers] = await Promise.all([
       prisma.sticker.count({ where }),
       prisma.sticker.findMany({
@@ -298,6 +302,19 @@ export async function registerStickerRoutes(app: FastifyInstance): Promise<void>
       pageSize: query.pageSize,
       requiresAuth: false,
     }
+  })
+
+  // 导出贴纸墙时由前端上报画布中引用的贴纸，累计使用量；匿名可用但有限流。
+  app.post('/api/community/stickers/usage', {
+    config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
+  }, async (request, reply) => {
+    const body = parse(stickerUsageSchema, request.body)
+    const pictureIds = [...new Set(body.pictureIds)]
+    const result = await prisma.sticker.updateMany({
+      where: { pictureId: { in: pictureIds } },
+      data: { useCount: { increment: 1 } },
+    })
+    return reply.send({ updated: result.count })
   })
 
   app.get('/api/community/stickers/:pictureId', async (request, reply) => {

@@ -137,12 +137,14 @@ model Sticker {
   movieId       String?
   movieTitle    String?
   likeCount     Int      @default(0)
+  useCount      Int      @default(0)
   createdAt     DateTime @default(now())
   tags          StickerTagLink[]
   likes         StickerLike[]
   contributions StickerContribution[]
 
   @@index([likeCount, createdAt])
+  @@index([useCount, createdAt])
   @@index([createdAt])
   @@index([ownerId])
   @@index([movieId])
