@@ -76,8 +76,9 @@ function StarRow({ value, size = 14 }: { value: number | null; size?: number }) 
  * @param customTitle 自定义榜单标题；留空回退到「用户名 + 年份/光影生涯 + 类别 + Top N」
  * @param customSubtitle 自定义副标题；留空回退到「PERSONAL TOP N」
  * @param textGroups 三组文字样式（标题/副标题、奖项名/电影信息、颁奖词）
+ * @param nameOnly 仅显示电影名：只保留名次与电影名，不渲染人物名与豆瓣评分（列表与网格版式都适用）
  */
-function TopPoster({ showAvatar, showOscar, medal, showCitation, layout, customTitle, customSubtitle, textGroups = DEFAULT_TEXT_GROUPS }: { showAvatar: boolean; showOscar: boolean; medal: boolean; showCitation: boolean; layout: { cols: number | null; rows: number | null }; customTitle?: string; customSubtitle?: string; textGroups?: PosterTextGroups }) {
+function TopPoster({ showAvatar, showOscar, medal, showCitation, layout, nameOnly, customTitle, customSubtitle, textGroups = DEFAULT_TEXT_GROUPS }: { showAvatar: boolean; showOscar: boolean; medal: boolean; showCitation: boolean; layout: { cols: number | null; rows: number | null }; nameOnly?: boolean; customTitle?: string; customSubtitle?: string; textGroups?: PosterTextGroups }) {
   const { profile, year, yearMode, career, topN, topCategory, topPicks, movieById } = useStore()
   // 三组文字样式：标题/副标题、奖项名/电影信息、颁奖词
   const gt = textGroups.title
@@ -127,7 +128,8 @@ function TopPoster({ showAvatar, showOscar, medal, showCitation, layout, customT
         const personText = isPersonCategory
           ? (resolvePerson(TOP_DIRECTOR_AWARD, { movieId: movie.id, person: pick.person }, movie)?.name ?? '')
           : movie.directors.map((d) => d.name).join(' / ')
-        return Math.max(150, titleLen * fsi(15), personText.length * fsi(12))
+        // 仅显示电影名时，人物行不渲染，也不该把人物名的宽度算进信息列
+        return Math.max(150, titleLen * fsi(15), nameOnly ? 0 : personText.length * fsi(12))
       }),
     ),
   )
@@ -212,14 +214,18 @@ function TopPoster({ showAvatar, showOscar, medal, showCitation, layout, customT
                     <div className="pt-info mt-1.5 w-full truncate text-center font-bold leading-tight text-[#111827]" style={{ fontSize: titleSize }}>
                       {titleText}
                     </div>
-                    <div className="pt-info w-full truncate text-center leading-snug text-[#4b5563]" style={{ fontSize: personSize }}>
-                      {personText || '—'}
-                    </div>
-                    {/* 豆瓣评分 + 我的星级（同一行居中） */}
-                    <div className="pt-info mt-1 flex items-center justify-center gap-1 text-[#4b5563]" style={{ fontSize: fsi(12) }}>
-                      豆瓣 <b style={{ color: RATING_ORANGE }}>{movie.doubanRating?.toFixed(1) ?? '—'}</b>
-                      <StarRow value={movie.userRating ?? null} size={fsi(12)} />
-                    </div>
+                    {/* 「仅显示电影名」开启时不渲染人物行与评分行，只留名次 + 电影名 */}
+                    {!nameOnly && (
+                      <div className="pt-info w-full truncate text-center leading-snug text-[#4b5563]" style={{ fontSize: personSize }}>
+                        {personText || '—'}
+                      </div>
+                    )}
+                    {!nameOnly && (
+                      <div className="pt-info mt-1 flex items-center justify-center gap-1 text-[#4b5563]" style={{ fontSize: fsi(12) }}>
+                        豆瓣 <b style={{ color: RATING_ORANGE }}>{movie.doubanRating?.toFixed(1) ?? '—'}</b>
+                        <StarRow value={movie.userRating ?? null} size={fsi(12)} />
+                      </div>
+                    )}
                     {/* 可选颁奖词：格子内完整换行显示（不截断），并随格子高度居中 */}
                     {showCitation && citation ? (
                       <div className="mt-1 flex w-full flex-1 items-center justify-center">
@@ -299,13 +305,17 @@ function TopPoster({ showAvatar, showOscar, medal, showCitation, layout, customT
                       <div className="pt-info truncate font-bold leading-tight text-[#111827]" style={{ fontSize: titleSize }}>
                         {titleText}
                       </div>
-                      <div className="pt-info truncate leading-snug text-[#4b5563]" style={{ fontSize: personSize }}>
-                        {personText || '—'}
-                      </div>
-                      <div className="pt-info flex items-center justify-center gap-2 text-[#4b5563]" style={{ fontSize: fsi(15) }}>
-                        豆瓣 <b style={{ color: RATING_ORANGE }}>{movie.doubanRating?.toFixed(1) ?? '—'}</b>
-                        <StarRow value={movie.userRating ?? null} size={fsi(16)} />
-                      </div>
+                      {!nameOnly && (
+                        <div className="pt-info truncate leading-snug text-[#4b5563]" style={{ fontSize: personSize }}>
+                          {personText || '—'}
+                        </div>
+                      )}
+                      {!nameOnly && (
+                        <div className="pt-info flex items-center justify-center gap-2 text-[#4b5563]" style={{ fontSize: fsi(15) }}>
+                          豆瓣 <b style={{ color: RATING_ORANGE }}>{movie.doubanRating?.toFixed(1) ?? '—'}</b>
+                          <StarRow value={movie.userRating ?? null} size={fsi(16)} />
+                        </div>
+                      )}
                     </>
                   ) : (
                     <div className="pt-info text-[#9ca3af]" style={{ fontSize: fsi(18) }}>—</div>
@@ -354,6 +364,8 @@ export default function TopSection() {
   const [showOscar, setShowOscar] = useState(() => localStorage.getItem('poster-show-oscar') !== '0')
   const [medal, setMedal] = useState(() => localStorage.getItem('top-show-medal') !== '0')
   const [showCitation, setShowCitation] = useState(() => localStorage.getItem('top-show-citation') !== '0')
+  // 仅显示电影名：开启后信息列只留「TOP n + 电影名」，人物名与豆瓣评分不渲染（列表/网格都生效）
+  const [nameOnly, setNameOnly] = useState(() => localStorage.getItem('top-name-only') === '1')
   // 词条排列：cols=每行个数（null 表示由 rows 推导），rows=固定行数（null 自动）。
   // 默认规则：Top 9 用 3×3，其余用列表版式（1 列）。
   const [layout, setLayout] = useState<{ cols: number | null; rows: number | null }>(() => (topN === 9 ? { cols: 3, rows: 3 } : { cols: 1, rows: null }))
@@ -565,6 +577,16 @@ export default function TopSection() {
             />
             显示颁奖词
           </label>
+          <label className="flex cursor-pointer items-center gap-2 text-sm">
+            <Switch
+              checked={nameOnly}
+              onCheckedChange={(on) => {
+                setNameOnly(on)
+                localStorage.setItem('top-name-only', on ? '1' : '0')
+              }}
+            />
+            仅显示电影名
+          </label>
         </div>
         {/* 导出清晰度：只影响导出图（1080×ratio），不影响预览 */}
         <div className="flex flex-wrap items-center gap-2 border-t pt-3">
@@ -646,7 +668,7 @@ export default function TopSection() {
       {/* 预览：自适应缩放展示 1080 宽的榜单；缩放只影响这里，导出仍按 1080 原始宽度渲染 */}
       <div ref={previewRef} className="space-y-8 overflow-x-auto rounded-md border bg-[#e5e5dd] p-6">
         <div className="origin-top-left" style={{ transform: `scale(${scale})` }}>
-          <TopPoster showAvatar={showAvatar} showOscar={showOscar} medal={medal} showCitation={showCitation} layout={layout} customTitle={customTitle} customSubtitle={customSubtitle} textGroups={textGroups} />
+          <TopPoster showAvatar={showAvatar} showOscar={showOscar} medal={medal} showCitation={showCitation} layout={layout} nameOnly={nameOnly} customTitle={customTitle} customSubtitle={customSubtitle} textGroups={textGroups} />
         </div>
       </div>
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">预览按 {Math.round(scale * 100)}% 自适应缩放显示。当前导出 {ratio}x 清晰度：榜单宽约 {1080 * ratio} px，高度随名次数量变化。</p>
