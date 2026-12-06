@@ -1,7 +1,7 @@
 import type { AwardDef } from '@/types'
 
 /**
- * 传统奖项（17 项，原「必选奖项」，默认开启、可开关）+ 可选奖项（20 项）；
+ * 传统奖项（17 项，原「必选奖项」，默认开启、可开关）+ 可选奖项（22 项）；
  * 自定义奖项由用户自行添加。评选卡片的默认顺序以本数组为准。
  */
 export const AWARDS: AwardDef[] = [
@@ -44,6 +44,8 @@ export const AWARDS: AwardDef[] = [
   { id: 'most-baffling', name: '最看不懂', description: '李安：我看不懂.jpg', required: false, kind: 'movie' },
   { id: 'most-disappointing', name: '最失望', description: '你对得起我的期待嘛呜呜', required: false, kind: 'movie' },
   { id: 'most-anticipated', name: '最期待', description: '快点上映吧！', required: false, kind: 'movie', pool: 'wish' },
+  { id: 'best-non-anglophone', name: '非英/非华最佳影片', description: '民族的，也是世界的', required: false, kind: 'movie' },
+  { id: 'most-hard-to-get', name: '最get不到', description: '众人皆言好，独我难观赏', required: false, kind: 'movie' },
 ]
 
 export const REQUIRED_AWARDS = AWARDS.filter((a) => a.required)

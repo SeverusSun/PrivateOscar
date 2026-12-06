@@ -1194,11 +1194,11 @@ export default function AwardsSection() {
       {awardMode === 'top' && (
         <div className="space-y-3 rounded-md border bg-card p-4">
           <h3 className="font-bold">Top 榜评选</h3>
-          {/* Top N：预设 5 / 10 / 20 + 自定义数量 */}
+          {/* Top N：预设 5 / 9 / 10 / 20 + 自定义数量 */}
           <div className="flex flex-wrap items-center gap-2 border-t pt-3">
             <span className="text-sm font-bold">Top N</span>
             <div className="flex items-center gap-1 rounded-md border p-0.5 text-sm">
-              {([5, 10, 20] as const).map((n) => (
+              {([5, 9, 10, 20] as const).map((n) => (
                 <button
                   key={n}
                   className={`rounded px-2.5 py-1 transition ${topN === n ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'}`}
@@ -1214,7 +1214,7 @@ export default function AwardsSection() {
               max={99}
               className="max-w-[150px]"
               placeholder={`自定义 N（当前 ${topN}）`}
-              value={[5, 10, 20].includes(topN) ? '' : topN}
+              value={[5, 9, 10, 20].includes(topN) ? '' : topN}
               onChange={(e) => {
                 const n = Math.floor(Number(e.target.value))
                 if (n > 0) setTopN(Math.min(n, 99))

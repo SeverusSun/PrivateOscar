@@ -224,7 +224,7 @@ function GrandPoster({ awards, cols, showAvatar, showOscar, nameOnly, customTitl
 }
 
 /** 海报二：详细提名列表海报（仅文字；获奖烫金，提名墨绿） */
-function ListPoster({ awards, showAvatar, showOscar, customTitle, customSubtitle, textGroups = DEFAULT_TEXT_GROUPS }: { awards: AwardDef[]; showAvatar: boolean; showOscar: boolean; customTitle?: string; customSubtitle?: string; textGroups?: PosterTextGroups }) {
+function ListPoster({ awards, showAvatar, showOscar, showCitation, customTitle, customSubtitle, textGroups = DEFAULT_TEXT_GROUPS }: { awards: AwardDef[]; showAvatar: boolean; showOscar: boolean; showCitation: boolean; customTitle?: string; customSubtitle?: string; textGroups?: PosterTextGroups }) {
   const { profile, movieById, year, yearMode, career, getResult } = useStore()
   // 三组文字样式：标题/副标题、奖项名/电影信息、颁奖词
   const gt = textGroups.title
@@ -290,13 +290,15 @@ function ListPoster({ awards, showAvatar, showOscar, customTitle, customSubtitle
           // 颁奖词：文本输入 > 电影短评 > 奖项说明；都没有则不显示
           const citation = !pendingWinner && winner ? (r.citation?.trim() || winner.shortComment.trim() || a.description.trim()) : ''
           return (
-            <div key={a.id} className="flex items-center gap-4 border-b border-dashed border-[#d8d8cc] pb-3">
+            <div key={a.id} className="border-b border-dashed border-[#d8d8cc] pb-3">
+              {/* 关闭颁奖词时整块水平居中，再整体左移两个字宽（2×标题字号），避免视觉重心偏右 */}
+              <div className={`flex items-center gap-4${showCitation ? '' : ' justify-center'}`} style={showCitation ? undefined : { transform: `translateX(-${2 * fst(38)}px)` }}>
               <div className="pt-info w-40 shrink-0 pt-0.5 text-right font-bold" style={{ color: GOLD, fontFamily: AWARD_FONT, fontSize: fsi(20) }}>
                 {a.name}
               </div>
-              <div className="min-w-0 flex-1 space-y-1">
+              <div className={showCitation ? 'min-w-0 flex-1 space-y-1' : 'w-[440px] shrink-0 space-y-1'}>
                 {pendingWinner ? (
-                  <div className="flex items-baseline">
+                  <div className={`flex items-baseline${showCitation ? '' : ' justify-center'}`}>
                     <span className="mr-1.5 inline-block w-4 shrink-0 text-center">👑</span>
                     <span className="pt-info font-bold" style={{ color: GOLD, fontSize: fsi(14) }}>
                       未定
@@ -319,9 +321,12 @@ function ListPoster({ awards, showAvatar, showOscar, customTitle, customSubtitle
                   return <ListLine key={n.movieId} movie={m} person={name} color={INK_GREEN} directorAward={directorAward} scale={gi.scale} />
                 })}
               </div>
-              {/* 右侧空白：颁奖词（右缘大致对齐报头用户头像的中线；整行 items-center 使其上下居中） */}
-              <div className="pt-citation mr-10 w-72 shrink-0 text-right italic leading-relaxed text-[#6b7280]" style={{ fontSize: fsc(12) }}>
-                {citation ? `“${citation}”` : ''}
+              {/* 右侧颁奖词（可关）；右缘大致对齐报头用户头像的中线 */}
+              {showCitation ? (
+                <div className="pt-citation mr-10 w-72 shrink-0 text-right italic leading-relaxed text-[#6b7280]" style={{ fontSize: fsc(12) }}>
+                  {citation ? `“${citation}”` : ''}
+                </div>
+              ) : null}
               </div>
             </div>
           )
@@ -356,6 +361,8 @@ export default function PosterSection() {
   const [showAvatar, setShowAvatar] = useState(() => localStorage.getItem('poster-show-avatar') !== '0')
   const [showOscar, setShowOscar] = useState(() => localStorage.getItem('poster-show-oscar') !== '0')
   const [nameOnly, setNameOnly] = useState(() => localStorage.getItem('poster-name-only') === '1')
+  // 完整名单是否显示颁奖词（关闭后其余信息居中）
+  const [listCitation, setListCitation] = useState(() => localStorage.getItem('poster-list-citation') !== '0')
   // 海报/名单三组文字样式（标题/副标题、奖项名/电影信息、颁奖词），各自保存在 localStorage
   const [grandGroups, setGrandGroups] = useState<PosterTextGroups>(() => loadTextGroups('poster-grand-text'))
   const [listGroups, setListGroups] = useState<PosterTextGroups>(() => loadTextGroups('poster-list-text'))
@@ -522,6 +529,18 @@ export default function PosterSection() {
             />
             报头显示豆瓣头像
           </label>
+          {preview === 'list' && (
+          <label className="flex cursor-pointer items-center gap-2 text-sm">
+            <Switch
+              checked={listCitation}
+              onCheckedChange={(on) => {
+                setListCitation(on)
+                localStorage.setItem('poster-list-citation', on ? '1' : '0')
+              }}
+            />
+            显示颁奖词
+          </label>
+          )}
           {preview === 'grand' && (
           <label className="flex cursor-pointer items-center gap-2 text-sm">
             <Switch
@@ -567,7 +586,7 @@ export default function PosterSection() {
             onChange={(v) => updateGroups('info', v)}
           />
           {/* 主海报没有颁奖词，仅完整名单显示颁奖词控制行 */}
-          {preview === 'list' && (
+          {preview === 'list' && listCitation && (
             <TextStyleControls
               label="颁奖词"
               value={listGroups.citation}
@@ -680,7 +699,7 @@ export default function PosterSection() {
           </div>
         ) : (
           <div className="origin-top-left" style={{ transform: `scale(${scale})` }}>
-            <ListPoster awards={activeAwards} showAvatar={showAvatar} showOscar={showOscar} customTitle={customListTitle} customSubtitle={customListSubtitle} textGroups={listGroups} />
+            <ListPoster awards={activeAwards} showAvatar={showAvatar} showOscar={showOscar} showCitation={listCitation} customTitle={customListTitle} customSubtitle={customListSubtitle} textGroups={listGroups} />
           </div>
         )}
       </div>
