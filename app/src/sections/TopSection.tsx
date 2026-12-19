@@ -419,10 +419,10 @@ function TopPoster({ showAvatar, showDirectorAvatar, showOscar, medal, showCitat
         </div>
       )}
 
+      {showQr && <SiteQrFooter qrUrl={qrUrl} width={1080} titleFont={gt.font} />}
       <div className="pt-title mt-8 text-center tracking-widest text-[#9ca3af]" style={{ fontSize: fst(12) }}>
         — {new Date().toISOString().slice(0, 10)} · 由「私人奥斯卡」生成 —
       </div>
-      {showQr && <SiteQrFooter qrUrl={qrUrl} width={1080} />}
     </div>
   )
 }
