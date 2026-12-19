@@ -43,6 +43,7 @@ export default function SyncSection() {
   const doneCount = movies.filter((m) => m.status === 'done').length
   const doingCount = movies.filter((m) => m.status === 'doing').length
   const wishCount = movies.filter((m) => m.status === 'wish').length
+  const manualCount = movies.filter((m) => m.status === 'manual').length
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -135,7 +136,7 @@ export default function SyncSection() {
           <div className="flex-1 space-y-1">
             <div className="text-lg font-bold">{profile?.name ?? '待同步'}</div>
             <div className="text-sm text-muted-foreground">
-              书影音档案共 {movies.length} 部 · 看过 {doneCount} · 在看 {doingCount} · 想看 {wishCount}
+              书影音档案共 {movies.length} 部 · 看过 {doneCount} · 在看 {doingCount} · 想看 {wishCount} · 手动同步 {manualCount}
             </div>
           </div>
           <Button

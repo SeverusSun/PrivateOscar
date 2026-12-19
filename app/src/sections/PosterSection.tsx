@@ -116,7 +116,7 @@ function GrandPoster({ awards, cols, showAvatar, showOscar, nameOnly, customTitl
           groupStyleRules('#grand-poster', 'pt-info', gi),
         ].filter(Boolean).join('\n')}</style>
       ) : null}
-      {/* 报头：小金人（可关） + 标题 + 可选豆瓣头像；关闭时用等宽占位保持标题居中 */}
+      {/* 报头：小金人（可关） + 标题 + 可选用户头像；关闭时用等宽占位保持标题居中 */}
       <div className="flex items-center justify-between">
         {showOscar ? (
           <img src={oscarUrl} alt="奥斯卡小金人" crossOrigin="anonymous" style={{ height: head.oscar }} />
@@ -527,7 +527,7 @@ export default function PosterSection() {
                 localStorage.setItem('poster-show-avatar', on ? '1' : '0')
               }}
             />
-            报头显示豆瓣头像
+            报头显示用户头像
           </label>
           {preview === 'list' && (
           <label className="flex cursor-pointer items-center gap-2 text-sm">

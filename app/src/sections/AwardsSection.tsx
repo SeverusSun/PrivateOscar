@@ -17,10 +17,16 @@ import { proxiedImage } from '@/lib/storage'
 import { resolvePerson, useCreditsLoader } from '@/lib/persons'
 import { OPTIONAL_AWARDS, ORDERED_OPTIONAL_AWARDS, REQUIRED_AWARDS } from '@/data/awards'
 import { TBD_ID, type AwardDef, type Nomination, type PersonEntry } from '@/types'
+import { ALL_TOP_CATEGORIES, TOP_CATEGORY_GROUPS, TOP_DIRECTOR_NATIONALITY_GROUPS, movieMatchesTopCategory, topCategoryKind } from '@/data/topCategories'
+import { fetchMovieDirectors } from '@/lib/douban'
 import { StarDisplay, RATING_RANGES, USER_RATING_OPTIONS, type UserRatingKey } from './LibrarySection'
 
-/** Top 榜预设类别 */
-const TOP_CATEGORIES = ['最佳', '最爱', '导演', '男演', '女演', '科幻', '剧情', '爱情', '家庭', '惊悚', '奇幻', '喜剧', '历史', '战争', '歌舞', '同性', '动画']
+/** 从影片的导演字段取出导演姓名（兼容旧数据里可能存的字符串数组） */
+function directorNamesOf(m: { directors?: unknown }): string[] {
+  return (Array.isArray(m.directors) ? m.directors : [])
+    .map((d: any) => (typeof d === 'string' ? d : (d?.name ?? '')))
+    .filter((name: unknown): name is string => typeof name === 'string' && name.length > 0)
+}
 
 /** Top 榜「导演」类别的合成奖项定义：仅用于复用 resolvePerson 的导演照片自动匹配 */
 const TOP_DIRECTOR_AWARD: AwardDef = { id: 'top-director', name: '导演 Top', description: '', required: false, kind: 'manual' }
@@ -120,7 +126,7 @@ function NominationPickerDialog({
       l = l.filter((m) => userRatings.has(m.userRating != null ? (String(m.userRating) as UserRatingKey) : 'none'))
     }
     const q = query.trim().toLowerCase()
-    if (q) l = l.filter((m) => m.title.toLowerCase().includes(q) || m.directors.some((d) => d.name.toLowerCase().includes(q)))
+    if (q) l = l.filter((m) => m.title.toLowerCase().includes(q) || directorNamesOf(m).some((name) => String(name).toLowerCase().includes(q)))
     return l
   }, [poolMovies, query, rangeId, userRatings])
 
@@ -372,8 +378,8 @@ function CitationButton({ citation, description, shortComment, onChange }: { cit
 }
 
 /** Top 榜单选弹窗：点击影片即为该名次入选；已被其他名次占用的影片置灰，二次点击确认移动 */
-function TopPickDialog({ open, onClose, onPick, currentRank }: { open: boolean; onClose: () => void; onPick: (movieId: string) => void; currentRank: number }) {
-  const { eligibleMovies, topPicks } = useStore()
+function TopPickDialog({ open, onClose, onPick, currentRank, category }: { open: boolean; onClose: () => void; onPick: (movieId: string) => void; currentRank: number; category: string }) {
+  const { movies, eligibleMovies, topPicks, updateMovie } = useStore()
   const [query, setQuery] = useState('')
   const [manualOpen, setManualOpen] = useState(false)
   const [pendingMove, setPendingMove] = useState<string | null>(null)
@@ -387,8 +393,60 @@ function TopPickDialog({ open, onClose, onPick, currentRank }: { open: boolean; 
       setUserRatings(new Set())
     }
   }, [open])
-  // Top 榜只从评选范围内的「看过」影片中挑选
-  const poolMovies = useMemo(() => eligibleMovies.filter((m) => m.status === 'done'), [eligibleMovies])
+  // Top 榜只从评选范围内的「看过」影片中挑选；导演类别再按类别过滤
+  const kind = topCategoryKind(category)
+  const categoryFiltered = kind === 'director'
+  const poolMovies = useMemo(
+    () => eligibleMovies.filter((m) => m.status === 'done' && movieMatchesTopCategory(category, m)),
+    [eligibleMovies, category],
+  )
+  /** 导演类别下缺少 directors 的「看过」影片（旧数据/手动同步失败会缺导演，导致选片被漏掉） */
+  const missingDirectorMovies = useMemo(
+    () => (kind === 'director' ? eligibleMovies.filter((m) => m.status === 'done' && !(m.directors?.length)) : []),
+    [eligibleMovies, kind],
+  )
+  const [enrichingDirectors, setEnrichingDirectors] = useState(false)
+  const autoEnrichKeyRef = useRef('')
+  async function enrichDirectors() {
+    if (!missingDirectorMovies.length) return
+    setEnrichingDirectors(true)
+    try {
+      const filled = await fetchMovieDirectors(missingDirectorMovies)
+      filled.forEach((m) =>
+        updateMovie(m.id, {
+          directors: m.directors,
+          actors: m.actors,
+          intro: m.intro,
+          genres: m.genres,
+          countries: m.countries,
+        }),
+      )
+      if (filled.length) toast(`已补全 ${filled.length} 部影片的导演信息`)
+    } catch {
+      toast.error('补全导演数据失败，请稍后再试')
+    } finally {
+      setEnrichingDirectors(false)
+    }
+  }
+  // 打开导演类别的选片弹窗时自动补全一次缺少导演信息的影片，补全后候选影片会自动刷新出来
+  useEffect(() => {
+    if (!open) {
+      autoEnrichKeyRef.current = ''
+      return
+    }
+    if (kind !== 'director' || !missingDirectorMovies.length || enrichingDirectors) return
+    const key = category
+    if (autoEnrichKeyRef.current === key) return
+    autoEnrichKeyRef.current = key
+    void enrichDirectors()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, kind, category, missingDirectorMovies.length])
+  /** 评选范围（标记年份/上映年份）之外、但仍符合当前类别的「看过」影片，用于提示用户去光影生涯找 */
+  const outOfScopeMatches = useMemo(() => {
+    if (!categoryFiltered) return []
+    const inScope = new Set(eligibleMovies.map((m) => m.id))
+    return movies.filter((m) => m.status === 'done' && !inScope.has(m.id) && movieMatchesTopCategory(category, m))
+  }, [categoryFiltered, eligibleMovies, movies, category])
   const filtered = useMemo(() => {
     let l = poolMovies
     const range = RATING_RANGES.find((r) => r.id === rangeId)!
@@ -437,10 +495,34 @@ function TopPickDialog({ open, onClose, onPick, currentRank }: { open: boolean; 
           <Input className="pl-9" placeholder="搜索片名 / 导演…" value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
         <DialogFilters rangeId={rangeId} onRangeChange={setRangeId} userRatings={userRatings} onUserRatingsChange={setUserRatings} />
+        {categoryFiltered && (
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span>
+                只显示导演为「{category}」的影片
+                {missingDirectorMovies.length > 0 && ` · 有 ${missingDirectorMovies.length} 部缺少导演数据`}
+              </span>
+              {kind === 'director' && missingDirectorMovies.length > 0 && (
+                <Button variant="outline" size="sm" className="h-7 gap-1.5 text-xs" disabled={enrichingDirectors} onClick={enrichDirectors}>
+                  {enrichingDirectors ? '补全中…' : `补全导演数据（${missingDirectorMovies.length} 部）`}
+                </Button>
+              )}
+            </div>
+            {outOfScopeMatches.length > 0 && (
+              <p className="text-xs text-amber-700 dark:text-amber-500">
+                当前评选范围外还有 {outOfScopeMatches.length} 部符合「{category}」的「看过」影片（
+                {outOfScopeMatches.slice(0, 3).map((m) => `《${m.title}》`).join('、')}
+                {outOfScopeMatches.length > 3 ? ' 等' : ''}），可到「评选范围」切换为「光影生涯」查看
+              </p>
+            )}
+          </div>
+        )}
         <div className="max-h-[46vh] space-y-0.5 overflow-y-auto rounded-md border p-2">
           {filtered.length === 0 && (
             <div className="space-y-3 py-8 text-center">
-              <div className="text-sm text-muted-foreground">没有「看过」的影片</div>
+              <div className="text-sm text-muted-foreground">
+                {categoryFiltered ? `当前评选范围内没有符合「${category}」的「看过」影片` : '没有「看过」的影片'}
+              </div>
               <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setManualOpen(true)}>
                 <FilePlus2 className="h-3.5 w-3.5" /> 手动同步电影词条
               </Button>
@@ -456,17 +538,23 @@ function TopPickDialog({ open, onClose, onPick, currentRank }: { open: boolean; 
                 }`}
                 onClick={() => handlePick(m.id)}
               >
-                <img
-                  src={m.poster ? proxiedImage(m.poster) : ''}
-                  alt={m.title}
-                  loading="lazy"
-                  referrerPolicy="no-referrer"
-                  className="h-11 w-8 shrink-0 rounded-sm object-cover"
-                />
+                {m.poster ? (
+                  <img
+                    src={proxiedImage(m.poster)}
+                    alt={m.title}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    className="h-11 w-8 shrink-0 rounded-sm object-cover"
+                  />
+                ) : (
+                  <span className="flex h-11 w-8 shrink-0 items-center justify-center rounded-sm bg-muted text-[10px] text-muted-foreground">
+                    无图
+                  </span>
+                )}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{m.title}</span>
                   <span className="block truncate text-xs text-muted-foreground">
-                    {m.directors.map((d) => d.name).join(' / ')} · 豆瓣 {m.doubanRating?.toFixed(1) ?? '—'}
+                    {directorNamesOf(m).join(' / ')} · 豆瓣 {m.doubanRating?.toFixed(1) ?? '—'}
                   </span>
                 </span>
                 <StarDisplay value={m.userRating} className="shrink-0" />
@@ -615,7 +703,7 @@ function TopCard({ rank, collapsed }: { rank: number; collapsed?: boolean }) {
             为 Top {rank} 选择影片…
           </Button>
         )}
-        <TopPickDialog open={pickerOpen} onClose={() => setPickerOpen(false)} onPick={(id) => setTopPick(rank, id)} currentRank={rank} />
+        <TopPickDialog open={pickerOpen} onClose={() => setPickerOpen(false)} onPick={(id) => setTopPick(rank, id)} currentRank={rank} category={topCategory} />
       </CardContent>
       )}
     </Card>
@@ -880,7 +968,67 @@ export default function AwardsSection() {
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set())
   const [flashId, setFlashId] = useState<string | null>(null)
   const [topDragRank, setTopDragRank] = useState<number | null>(null)
+  /** 当前展开的 Top 类别大类（默认全部折叠，点开某个大类才显示小类） */
+  const [openCategoryGroup, setOpenCategoryGroup] = useState<string | null>(null)
+  /** 是否打开「手动同步电影词条」浮窗（导演类别下以当前导演名预填搜索词） */
+  const [directorManualOpen, setDirectorManualOpen] = useState(false)
+  /** 待确认的 Top 类别：已有评选时切换需要二次确认，确认前不改变当前类别 */
+  const [pendingTopCategory, setPendingTopCategory] = useState<string | null>(null)
+  /** 自定义类别输入草稿：输入过程中不改动当前类别，按回车或点「应用」才切换 */
+  const [customCategoryDraft, setCustomCategoryDraft] = useState(() =>
+    ALL_TOP_CATEGORIES.some(([, name]) => name === topCategory) ? '' : topCategory,
+  )
   const cardRefs = useRef(new Map<string, HTMLDivElement>())
+
+  /** 当前是否已有 Top 评选结果（名次中选了影片） */
+  const hasTopPicks = Object.values(topPicks).some((pick) => pick != null)
+
+  /** 真正执行 Top 类别切换：清空当前全部已评选名次（影片、颁奖词、图片简介一并清空） */
+  function applyTopCategory(next: string) {
+    if (next === topCategory) return
+    clearTopPicks()
+    setTopCategory(next)
+    toast.success(`已切换 Top 类别为「${next}」，并清空已评选`)
+  }
+
+  /** 切换 Top 类别：有已评选时先浮窗提示将清空，二次确认后才切换；没有评选时直接切换 */
+  function changeTopCategory(next: string) {
+    if (next === topCategory) return
+    if (!hasTopPicks) {
+      applyTopCategory(next)
+      return
+    }
+    setPendingTopCategory(next)
+  }
+
+  /** 确认切换：清空已评选并应用待确认的类别 */
+  function confirmTopCategoryChange() {
+    if (pendingTopCategory === null) return
+    applyTopCategory(pendingTopCategory)
+    setPendingTopCategory(null)
+  }
+
+  /** 取消切换：关闭浮窗，恢复自定义输入框为当前类别对应的内容 */
+  function cancelTopCategoryChange() {
+    setPendingTopCategory(null)
+    setCustomCategoryDraft(ALL_TOP_CATEGORIES.some(([, name]) => name === topCategory) ? '' : topCategory)
+  }
+
+  /** 应用自定义类别输入（回车或点「应用」时触发，同样走切换确认流程） */
+  function commitCustomCategory() {
+    const next = customCategoryDraft.trim()
+    if (!next) return
+    if (next === topCategory) {
+      setCustomCategoryDraft(ALL_TOP_CATEGORIES.some(([, name]) => name === next) ? '' : next)
+      return
+    }
+    changeTopCategory(next)
+  }
+
+  /** 当前 Top 类别变化后，同步自定义输入框（内置类别清空，自定义类别回显） */
+  useEffect(() => {
+    setCustomCategoryDraft(ALL_TOP_CATEGORIES.some(([, name]) => name === topCategory) ? '' : topCategory)
+  }, [topCategory])
 
   /** 点击进度条色块：展开对应奖项（若折叠）并平滑滚动到卡片，金色高亮提示 */
   function jumpToAward(awardId: string) {
@@ -1222,25 +1370,100 @@ export default function AwardsSection() {
             />
           </div>
           {/* Top 类别：预设类别 + 自定义类别 */}
-          <div className="flex flex-wrap items-center gap-2 border-t pt-3">
-            <span className="text-sm font-bold">Top 类别</span>
-            <div className="flex flex-wrap items-center gap-1 rounded-md border p-0.5 text-sm">
-              {TOP_CATEGORIES.map((c) => (
-                <button
-                  key={c}
-                  className={`rounded px-2.5 py-1 transition ${topCategory === c ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'}`}
-                  onClick={() => setTopCategory(c)}
-                >
-                  {c}
-                </button>
-              ))}
+          <div className="space-y-2 border-t pt-3">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-bold">Top 类别</span>
+              <span className="text-xs text-muted-foreground">选「导演」时，可选影片会自动限定在该类别内</span>
             </div>
-            <Input
-              className="w-[540px] max-w-full"
-              placeholder="自定义类别（如：纪录片/斯坦利·库布里克/法国新浪潮/20世纪）"
-              value={TOP_CATEGORIES.includes(topCategory) ? '' : topCategory}
-              onChange={(e) => setTopCategory(e.target.value)}
-            />
+            {/* 大类按钮：默认折叠，点击展开该大类的小类 */}
+            <div className="flex flex-wrap items-center gap-2">
+              {TOP_CATEGORY_GROUPS.map((group) => {
+                const activeName = group.items.find(([, name]) => name === topCategory)?.[1]
+                const open = openCategoryGroup === group.key
+                return (
+                  <button
+                    key={group.key}
+                    type="button"
+                    aria-expanded={open}
+                    className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm transition ${open || activeName ? 'border-primary bg-primary/5 text-primary' : 'text-muted-foreground hover:bg-muted'}`}
+                    onClick={() => setOpenCategoryGroup(open ? null : group.key)}
+                  >
+                    <span className="font-medium">{group.label}</span>
+                    {activeName && <span className="text-xs">· {activeName}</span>}
+                    {open ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                  </button>
+                )
+              })}
+            </div>
+            {/* 展开的小类列表 */}
+            {openCategoryGroup && (() => {
+              const group = TOP_CATEGORY_GROUPS.find((item) => item.key === openCategoryGroup)
+              if (!group) return null
+              // 导演组按国籍分区展示，其余组仍是一行小类按钮
+              if (group.key === 'director') {
+                return (
+                  <div className="space-y-1.5 rounded-md border p-2 text-sm">
+                    {TOP_DIRECTOR_NATIONALITY_GROUPS.map(({ nationality, items }) => (
+                      <div key={nationality} className="flex items-start gap-2">
+                        <span className="w-16 shrink-0 pt-1.5 text-xs font-medium text-muted-foreground">{nationality}</span>
+                        <div className="flex flex-wrap items-center gap-1">
+                          {items.map(([key, name]) => (
+                            <button
+                              key={key}
+                              className={`rounded px-2.5 py-1 transition ${topCategory === name ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'}`}
+                              onClick={() => changeTopCategory(name)}
+                            >
+                              {name}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )
+              }
+              return (
+                <div className="flex flex-wrap items-center gap-1 rounded-md border p-1 text-sm">
+                  {group.items.map(([key, name]) => (
+                    <button
+                      key={key}
+                      className={`rounded px-2.5 py-1 transition ${topCategory === name ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'}`}
+                      onClick={() => changeTopCategory(name)}
+                    >
+                      {name}
+                    </button>
+                  ))}
+                </div>
+              )
+            })()}
+            {/* 导演类别：以当前导演名为输入打开「手动同步电影词条」浮窗（放在自定义类别输入框上方） */}
+            {topCategoryKind(topCategory) === 'director' && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setDirectorManualOpen(true)}>
+                  同步导演全部影片
+                </Button>
+                <span className="text-xs text-muted-foreground">
+                  打开「手动同步电影词条」浮窗，自动以「{topCategory}」为关键词搜索，勾选要同步的影片与状态（默认手动同步）
+                </span>
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                className="w-[540px] max-w-full"
+                placeholder="自定义类别（如：纪录片/法国新浪潮/20世纪），回车或点「应用」生效"
+                value={customCategoryDraft}
+                onChange={(e) => setCustomCategoryDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    commitCustomCategory()
+                  }
+                }}
+              />
+              <Button variant="outline" size="sm" onClick={commitCustomCategory} disabled={!customCategoryDraft.trim()}>
+                应用
+              </Button>
+            </div>
           </div>
         </div>
       )}
@@ -1324,7 +1547,7 @@ export default function AwardsSection() {
           </select>
           <Input
             className="max-w-md"
-            placeholder={`默认：${reqAward.description}`}
+            placeholder={`奖项说明：${reqAward.description}`}
             value={awardDescOverrides[effectiveReqId] ?? ''}
             onChange={(e) => setAwardDescription(effectiveReqId, e.target.value)}
           />
@@ -1359,7 +1582,7 @@ export default function AwardsSection() {
             </select>
             <Input
               className="max-w-md"
-              placeholder={`默认：${optAward.description}`}
+              placeholder={`奖项说明：${optAward.description}`}
               value={awardDescOverrides[effectiveOptId] ?? ''}
               onChange={(e) => setAwardDescription(effectiveOptId, e.target.value)}
             />
@@ -1572,6 +1795,36 @@ export default function AwardsSection() {
           评选好啦
         </Button>
       </div>
+
+      {/* 切换 Top 类别确认：已有评选时提示会清空，确认后才真正切换 */}
+      <Dialog
+        open={pendingTopCategory !== null}
+        onOpenChange={(open) => {
+          if (!open) cancelTopCategoryChange()
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>切换 Top 类别</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm leading-6 text-muted-foreground">
+            切换到「{pendingTopCategory}」将会清空当前已评选的 Top 名次（包括已选影片、颁奖词与图片简介），是否继续？
+          </p>
+          <DialogFooter className="gap-2 sm:justify-end">
+            <Button variant="outline" onClick={cancelTopCategoryChange}>
+              取消
+            </Button>
+            <Button onClick={confirmTopCategoryChange}>确定切换</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* 导演类别「同步导演全部影片」：以当前导演名为搜索词调用手动同步浮窗 */}
+      <ManualSyncDialog
+        open={directorManualOpen}
+        onClose={() => setDirectorManualOpen(false)}
+        initialQuery={topCategory}
+      />
     </div>
   )
 }

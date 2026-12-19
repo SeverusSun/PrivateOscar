@@ -270,6 +270,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           'poster-show-oscar',
           'poster-name-only',
           'top-show-avatar',
+          'top-show-director-avatar',
           'top-show-medal',
           'sync-include-tv',
           'library-view-mode',

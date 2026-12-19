@@ -78,7 +78,17 @@ export default function Home() {
       {tab !== 'sync' && <BackToTop />}
 
       <footer className="border-t py-6 text-center text-xs text-muted-foreground">
-        本地数据不会自动上传，主动上传的内容将公开展示 · 私人奥斯卡
+        <p>本地数据不会自动上传，主动上传的内容将公开展示 · 私人奥斯卡</p>
+        <p className="mt-1">
+          <a
+            href="https://beian.miit.gov.cn/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="transition-colors hover:text-foreground hover:underline"
+          >
+            豫ICP备2026061766号-1
+          </a>
+        </p>
       </footer>
     </div>
   )

@@ -1,4 +1,4 @@
-export type MovieStatus = 'wish' | 'doing' | 'done'
+export type MovieStatus = 'wish' | 'doing' | 'done' | 'manual'
 
 export interface PersonLite {
   id: string
@@ -18,9 +18,11 @@ export interface MovieEntry {
   doubanRating: number | null // 0-10
   ratingCount: number
   genres: string[]
+  /** 制片国家/地区（豆瓣详情接口的 countries；旧数据可能为空，按需补全） */
+  countries?: string[]
   directors: PersonLite[]
   actors: PersonLite[]
-  status: MovieStatus // 想看 / 在看 / 看过
+  status: MovieStatus // 想看 / 在看 / 看过 / 手动同步
   markedAt: string // 账户记录时间
   userRating: number | null // 用户打分 1-5 星
   shortComment: string // 短评

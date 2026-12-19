@@ -13,7 +13,7 @@ import CommunityRankings from '@/components/CommunityRankings'
 import CommunityAccountControls from '@/components/CommunityAccountControls'
 import StickerLibrary from '@/components/sticker/StickerLibrary'
 import WallGallery from '@/components/sticker/WallGallery'
-import { TOP_CATEGORIES } from '@/data/topCategories'
+import { ALL_TOP_CATEGORIES, TOP_CATEGORY_GROUPS } from '@/data/topCategories'
 import type { PosterType } from '@/shared/selection'
 
 const selectClass = 'h-9 min-w-0 rounded-md border bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring'
@@ -34,6 +34,7 @@ export default function CommunitySection() {
   const [scope, setScope] = useState('')
   const [scopeYear, setScopeYear] = useState('')
   const [availableYears, setAvailableYears] = useState<number[]>([])
+  const [topGroup, setTopGroup] = useState('')
   const [topCategory, setTopCategory] = useState('')
   const [customCategory, setCustomCategory] = useState('')
   const [ownerInput, setOwnerInput] = useState('')
@@ -51,7 +52,7 @@ export default function CommunitySection() {
   const [deleting, setDeleting] = useState(false)
   const [siteStats, setSiteStats] = useState<{ visitorCount: number; exportCounts: Record<PosterType, number> } | null>(null)
 
-  const categoryKey = topCategory === 'custom' ? (customCategory.trim() ? `custom:${encodeURIComponent(customCategory.trim())}` : '') : topCategory
+  const categoryKey = topGroup === 'custom' ? (customCategory.trim() ? `custom:${encodeURIComponent(customCategory.trim())}` : '') : topCategory
   const load = useCallback(async () => {
     setLoading(true)
     setError('')
@@ -147,29 +148,41 @@ export default function CommunitySection() {
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="community-poster-type">照片类别</Label>
-              <select id="community-poster-type" className={`${selectClass} w-full`} value={posterType} onChange={(event) => { setPosterType(event.target.value); setTopCategory(''); resetPage() }}>
+              <select id="community-poster-type" className={`${selectClass} w-full`} value={posterType} onChange={(event) => { setPosterType(event.target.value); setTopGroup(''); setTopCategory(''); setCustomCategory(''); resetPage() }}>
                 <option value="">全部类别</option><option value="oscar">奥斯卡海报</option><option value="nominations">奥斯卡提名名单</option><option value="top">Top 榜</option><option value="wall">贴纸画</option>
               </select>
             </div>
-            {posterType === 'top' && (
-              <div className="space-y-3">
+          </div>
+          {posterType === 'top' && (
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="community-top-group">Top 大类</Label>
+                <select id="community-top-group" className={`${selectClass} w-full`} value={topGroup} onChange={(event) => { setTopGroup(event.target.value); setTopCategory(''); resetPage() }}>
+                  <option value="">全部大类</option>
+                  {TOP_CATEGORY_GROUPS.map((incomingGroup) => <option key={incomingGroup.key} value={incomingGroup.key}>{incomingGroup.label}</option>)}
+                  <option value="custom">自定义类别</option>
+                </select>
+              </div>
+              {topGroup !== 'custom' && (
                 <div className="space-y-1.5">
-                  <Label htmlFor="community-top-category">Top 类别</Label>
+                  <Label htmlFor="community-top-category">Top 小类</Label>
                   <select id="community-top-category" className={`${selectClass} w-full`} value={topCategory} onChange={(event) => { setTopCategory(event.target.value); resetPage() }}>
-                    <option value="">全部 Top 类别</option>
-                    {TOP_CATEGORIES.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-                    <option value="custom">自定义类别</option>
+                    <option value="">全部小类</option>
+                    {(topGroup
+                      ? TOP_CATEGORY_GROUPS.find((incomingGroup) => incomingGroup.key === topGroup)?.items ?? []
+                      : ALL_TOP_CATEGORIES
+                    ).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
                   </select>
                 </div>
-                {topCategory === 'custom' && (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="community-custom-category">自定义类别名称</Label>
-                    <Input id="community-custom-category" value={customCategory} onChange={(event) => { setCustomCategory(event.target.value); resetPage() }} placeholder="输入上传时使用的完整类别名" />
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+              )}
+              {topGroup === 'custom' && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="community-custom-category">自定义类别名称</Label>
+                  <Input id="community-custom-category" value={customCategory} onChange={(event) => { setCustomCategory(event.target.value); resetPage() }} placeholder="输入上传时使用的完整类别名" />
+                </div>
+              )}
+            </div>
+          )}
           <div className="grid grid-cols-3 gap-3">
             {posterType !== 'wall' && (
             <div className="space-y-1.5">

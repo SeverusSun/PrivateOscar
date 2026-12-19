@@ -13,7 +13,7 @@ import ManualSyncDialog from '@/components/ManualSyncDialog'
 import { proxiedImage } from '@/lib/storage'
 import type { MovieEntry, MovieStatus } from '@/types'
 
-const STATUS_LABEL: Record<MovieStatus, string> = { wish: '想看', doing: '在看', done: '看过' }
+const STATUS_LABEL: Record<MovieStatus, string> = { wish: '想看', doing: '在看', done: '看过', manual: '手动同步' }
 
 /** 豆瓣评分区间（按需求定义的边界） */
 export const RATING_RANGES = [
@@ -194,7 +194,7 @@ function MovieRow({ movie, onClick }: { movie: MovieEntry; onClick: () => void }
         <StarDisplay value={movie.userRating} />
       </span>
       <span className="hidden w-20 shrink-0 text-right text-[11px] text-muted-foreground md:inline">{movie.markedAt?.slice(0, 10)}</span>
-      <Badge variant="secondary" className="w-12 shrink-0 justify-center px-1.5 py-0 text-[10px]">
+      <Badge variant="secondary" className="w-16 shrink-0 justify-center px-1.5 py-0 text-[10px]">
         {STATUS_LABEL[movie.status]}
       </Badge>
     </div>
@@ -276,6 +276,7 @@ export default function LibrarySection() {
       done: base.filter((m) => m.status === 'done').length,
       doing: base.filter((m) => m.status === 'doing').length,
       wish: base.filter((m) => m.status === 'wish').length,
+      manual: base.filter((m) => m.status === 'manual').length,
     }
   }, [movies, year, yearMode, rangeId, userRatings, query])
 
@@ -291,6 +292,7 @@ export default function LibrarySection() {
             <TabsTrigger value="done">看过 {statusCounts.done}</TabsTrigger>
             <TabsTrigger value="doing">在看 {statusCounts.doing}</TabsTrigger>
             <TabsTrigger value="wish">想看 {statusCounts.wish}</TabsTrigger>
+            <TabsTrigger value="manual">手动同步 {statusCounts.manual}</TabsTrigger>
           </TabsList>
         </Tabs>
         <div className="relative w-64">
@@ -395,7 +397,7 @@ export default function LibrarySection() {
           <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setManualOpen(true)}>
             <FilePlus2 className="h-3.5 w-3.5" /> 手动同步电影词条
           </Button>
-          <span className="ml-2 text-xs text-muted-foreground">补录同步时遗漏的影片，可直接参与评选</span>
+          <span className="ml-2 text-xs text-muted-foreground">补录同步时遗漏的影片，可在浮窗中选择标记为看过 / 在看 / 想看 / 手动同步（默认手动同步）</span>
         </div>
       </div>
 

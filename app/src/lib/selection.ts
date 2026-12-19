@@ -1,4 +1,5 @@
 import type { AppState } from '@/lib/storage'
+import { ALL_TOP_CATEGORIES } from '@/data/topCategories'
 import { TBD_ID, type AwardDef, type MovieEntry, type PersonEntry } from '@/types'
 import {
   createUuid32,
@@ -7,25 +8,9 @@ import {
   type SelectionSnapshot,
 } from '@/shared/selection'
 
-const TOP_CATEGORY_KEYS: Record<string, string> = {
-  最佳: 'best',
-  最爱: 'favorite',
-  导演: 'director',
-  男演: 'actor',
-  女演: 'actress',
-  科幻: 'science-fiction',
-  剧情: 'drama',
-  爱情: 'romance',
-  家庭: 'family',
-  惊悚: 'thriller',
-  奇幻: 'fantasy',
-  喜剧: 'comedy',
-  历史: 'history',
-  战争: 'war',
-  歌舞: 'musical',
-  同性: 'lgbtq',
-  动画: 'animation',
-}
+const TOP_CATEGORY_KEYS: Record<string, string> = Object.fromEntries(
+  ALL_TOP_CATEGORIES.map(([key, name]) => [name, key]),
+)
 
 function movieSnapshot(movie: MovieEntry): MovieSnapshot {
   return {

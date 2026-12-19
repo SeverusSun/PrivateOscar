@@ -37,6 +37,7 @@ pnpm-debug.log*
 deploy.sh
 deploy.bat
 NewFeature.txt
+.deploy_tmp/
 
 # Downloaded ONNX models (app/scripts/fetch-models.mjs)
 app/public/models/

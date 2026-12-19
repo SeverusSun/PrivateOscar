@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Loader2, Medal, Trophy } from 'lucide-react'
+import { ChevronDown, ChevronRight, Loader2, Medal, Trophy } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { communityApi, type SelectionStatsGroup } from '@/lib/communityApi'
 import { useStore } from '@/store'
 import { AWARDS } from '@/data/awards'
-import { TOP_CATEGORIES } from '@/data/topCategories'
+import { ALL_TOP_CATEGORIES, TOP_CATEGORY_GROUPS } from '@/data/topCategories'
+
+type StatsSection = {
+  key: string
+  label: string
+  groups: { id: string; name: string; description: string; required: boolean; entries: SelectionStatsGroup['entries'] }[]
+}
 
 export default function CommunityRankings() {
   const { movies } = useStore()
@@ -12,6 +18,8 @@ export default function CommunityRankings() {
   const [groups, setGroups] = useState<SelectionStatsGroup[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  /** 大类折叠状态：奥斯卡「传统奖项」与 Top「类型」默认展开，其余默认折叠，key = `oscars:classic` / `top:genre` */
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({ 'oscars:classic': true, 'top:genre': true })
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -27,7 +35,8 @@ export default function CommunityRankings() {
   }, [mode])
   useEffect(() => { void load() }, [load])
 
-  const orderedGroups = useMemo(() => {
+  /** 当前模式下的大类分组（奥斯卡：传统/可选；Top：类型/主题/导演/自定义） */
+  const sections = useMemo(() => {
     const localById = new Map(movies.map((movie) => [movie.id, movie]))
     const enrichedGroups = groups.map((group) => ({
       ...group,
@@ -47,11 +56,26 @@ export default function CommunityRankings() {
         entries: byId.get(award.id)?.entries ?? [],
       }))
       const custom = enrichedGroups.filter((group) => !AWARDS.some((award) => award.id === group.id)).map((group) => ({ ...group, description: '', required: false }))
-      return [...builtIn, ...custom]
+      const all = [...builtIn, ...custom]
+      const sections: StatsSection[] = [
+        { key: 'oscars:classic', label: '传统奖项', groups: all.filter((award) => award.required) },
+        { key: 'oscars:optional', label: '可选奖项', groups: all.filter((award) => !award.required) },
+      ]
+      return sections.filter((section) => section.groups.length > 0)
     }
-    const builtIn = TOP_CATEGORIES.map(([id, name]) => ({ id, name, description: '', required: false, entries: byId.get(id)?.entries ?? [] }))
-    const custom = enrichedGroups.filter((group) => !TOP_CATEGORIES.some(([id]) => id === group.id)).map((group) => ({ ...group, description: '', required: false }))
-    return [...builtIn, ...custom]
+    const builtIn = ALL_TOP_CATEGORIES.map(([id, name]) => ({ id, name, description: '', required: false, entries: byId.get(id)?.entries ?? [] }))
+    const custom = enrichedGroups.filter((item) => !ALL_TOP_CATEGORIES.some(([id]) => id === item.id)).map((group) => ({ ...group, description: '', required: false }))
+    const all = [...builtIn, ...custom]
+    const result: StatsSection[] = TOP_CATEGORY_GROUPS.map((definition) => {
+      const ids = new Set<string>(definition.items.map(([id]) => id))
+      return {
+        key: `top:${definition.key}`,
+        label: definition.label,
+        groups: all.filter((category) => ids.has(category.id)),
+      }
+    }).filter((section) => section.groups.length > 0)
+    if (custom.length) result.push({ key: 'top:custom', label: '自定义类别', groups: custom })
+    return result
   }, [groups, mode, movies])
 
   return (
@@ -71,38 +95,62 @@ export default function CommunityRankings() {
       ) : error ? (
         <div className="rounded-md border border-destructive/30 p-8 text-center"><p className="text-sm text-destructive">{error}</p><Button className="mt-4" variant="outline" onClick={() => void load()}>重新加载</Button></div>
       ) : (
-        <div className="grid items-start gap-4 lg:grid-cols-2">
-          {orderedGroups.map((group) => (
-            <article key={group.id} className="min-w-0 rounded-md border bg-card">
-              <header className="flex items-center gap-2 border-b px-4 py-3">
-                <h4 className="shrink-0 font-bold">{group.name}</h4>
-                {group.description && (
-                  <span className="hidden min-w-0 truncate text-xs text-muted-foreground md:inline" title={group.description}>· {group.description}</span>
+        <div className="space-y-4">
+          {sections.map((section) => {
+            const open = !!openSections[section.key]
+            return (
+              <div key={section.key} className="rounded-md border bg-card">
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left"
+                  onClick={() => setOpenSections((prev) => ({ ...prev, [section.key]: !prev[section.key] }))}
+                >
+                  <span className="flex items-center gap-2">
+                    {open ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
+                    <span className="font-bold">{section.label}</span>
+                    <span className="text-xs text-muted-foreground">{section.groups.length} 个{mode === 'oscars' ? '奖项' : '类别'}</span>
+                  </span>
+                  <span className="text-xs text-muted-foreground">{open ? '收起' : '展开'}</span>
+                </button>
+                {open && (
+                  <div className="grid items-start gap-4 border-t p-4 lg:grid-cols-2">
+                    {section.groups.map((group) => (
+                      <article key={group.id} className="min-w-0 rounded-md border bg-card">
+                        <header className="flex items-center gap-2 border-b px-4 py-3">
+                          <h4 className="shrink-0 font-bold">{group.name}</h4>
+                          {group.description && (
+                            <span className="hidden min-w-0 truncate text-xs text-muted-foreground md:inline" title={group.description}>· {group.description}</span>
+                          )}
+                        </header>
+                        {group.entries.length ? (
+                          <ol className="divide-y">
+                            {group.entries.map((entry, index) => (
+                              <li key={`${entry.movieId}-${entry.personName ?? ''}`} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+                                <span className={`w-6 shrink-0 text-center font-serif font-bold ${index < 3 ? 'text-[#9b7b12]' : 'text-muted-foreground'}`}>{index + 1}</span>
+                                <div className="flex min-w-0 flex-1 items-baseline gap-2">
+                                  <p className="min-w-0 flex-1 truncate" title={entry.personName ? `${entry.personName} · ${entry.title}` : entry.title}>
+                                    {entry.personName && <span className="font-medium">{entry.personName} · </span>}{entry.title}
+                                  </p>
+                                  <span className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground" title={`导演 ${entry.directors || '—'}`}>
+                                    导演 {entry.directors || '—'}
+                                  </span>
+                                  <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">
+                                    豆瓣 <b className="font-semibold text-[#e09015]">{entry.doubanRating?.toFixed(1) ?? '—'}</b>
+                                  </span>
+                                </div>
+                                <span className="shrink-0 font-mono text-xs text-[#1b4332]">{entry.count} 次</span>
+                              </li>
+                            ))}
+                          </ol>
+                        ) : <p className="px-4 py-6 text-center text-sm text-muted-foreground">暂无评选记录</p>}
+                      </article>
+                    ))}
+                  </div>
                 )}
-              </header>
-              {group.entries.length ? (
-                <ol className="divide-y">
-                  {group.entries.map((entry, index) => (
-                    <li key={`${entry.movieId}-${entry.personName ?? ''}`} className="flex items-center gap-3 px-4 py-2.5 text-sm">
-                      <span className={`w-6 shrink-0 text-center font-serif font-bold ${index < 3 ? 'text-[#9b7b12]' : 'text-muted-foreground'}`}>{index + 1}</span>
-                      <div className="flex min-w-0 flex-1 items-baseline gap-2">
-                        <p className="min-w-0 flex-1 truncate" title={entry.personName ? `${entry.personName} · ${entry.title}` : entry.title}>
-                          {entry.personName && <span className="font-medium">{entry.personName} · </span>}{entry.title}
-                        </p>
-                        <span className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground" title={`导演 ${entry.directors || '—'}`}>
-                          导演 {entry.directors || '—'}
-                        </span>
-                        <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">
-                          豆瓣 <b className="font-semibold text-[#e09015]">{entry.doubanRating?.toFixed(1) ?? '—'}</b>
-                        </span>
-                      </div>
-                      <span className="shrink-0 font-mono text-xs text-[#1b4332]">{entry.count} 次</span>
-                    </li>
-                  ))}
-                </ol>
-              ) : <p className="px-4 py-6 text-center text-sm text-muted-foreground">暂无评选记录</p>}
-            </article>
-          ))}
+              </div>
+            )
+          })}
         </div>
       )}
     </section>

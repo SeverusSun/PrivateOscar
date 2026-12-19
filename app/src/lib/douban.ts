@@ -52,8 +52,15 @@ function mapInterest(it: any, includeTv: boolean): MovieEntry | null {
     doubanRating: typeof sub.rating?.value === 'number' ? sub.rating.value : null,
     ratingCount: sub.rating?.count || 0,
     genres: sub.genres || [],
-    directors: (sub.directors || sub.director || []).map((d: any) => ({ id: String(d.id), name: d.name })),
-    actors: (sub.actors || []).slice(0, 8).map((a: any) => ({ id: String(a.id), name: a.name })),
+    countries: Array.isArray(sub.countries) ? sub.countries : [],
+    directors: (sub.directors || sub.director || []).map((d: any) => {
+      const name = typeof d === 'string' ? d : (d?.name ?? '')
+      return { id: String(d?.id ?? ''), name }
+    }),
+    actors: (sub.actors || []).slice(0, 8).map((a: any) => {
+      const name = typeof a === 'string' ? a : (a?.name ?? '')
+      return { id: String(a?.id ?? ''), name }
+    }),
     status: mapStatus(it.status),
     markedAt: it.create_time || '',
     userRating: typeof it.rating?.value === 'number' ? it.rating.value : null,
@@ -64,7 +71,8 @@ function mapInterest(it: any, includeTv: boolean): MovieEntry | null {
 
 /** 并发限制地补全词条详情（简介 / 演职员） */
 async function enrichDetails(movies: MovieEntry[], concurrency = 4): Promise<MovieEntry[]> {
-  const queue = movies.filter((m) => !m.intro || m.actors.length === 0)
+  // 缺简介、缺演员或缺导演时都去补一次：手动同步/旧数据可能只有片名，导演筛选依赖 directors
+  const queue = movies.filter((m) => !m.intro || !m.actors?.length || !m.directors?.length)
   let idx = 0
   async function worker() {
     while (idx < queue.length) {
@@ -72,11 +80,12 @@ async function enrichDetails(movies: MovieEntry[], concurrency = 4): Promise<Mov
       try {
         const d = await fetchJson(`/movie/${m.id}`)
         m.intro = m.intro || d.intro || d.link2 || ''
-        if ((!m.directors.length || !m.actors.length) && Array.isArray(d.directors)) {
-          m.directors = d.directors.slice(0, 4).map((x: any) => ({ id: String(x.id), name: x.name }))
-          m.actors = (d.actors || []).slice(0, 8).map((x: any) => ({ id: String(x.id), name: x.name }))
+        if ((!m.directors?.length || !m.actors?.length) && Array.isArray(d.directors)) {
+          m.directors = d.directors.slice(0, 4).map((x: any) => ({ id: String(x.id ?? ''), name: x.name }))
+          m.actors = (d.actors || []).slice(0, 8).map((x: any) => ({ id: String(x.id ?? ''), name: x.name }))
         }
-        if (!m.genres.length && d.genres) m.genres = d.genres
+        if (!m.genres?.length && d.genres) m.genres = d.genres
+        if (!m.countries?.length && Array.isArray(d.countries)) m.countries = d.countries
       } catch {
         /* 单条失败可忽略 */
       }
@@ -84,6 +93,39 @@ async function enrichDetails(movies: MovieEntry[], concurrency = 4): Promise<Mov
   }
   await Promise.all(Array.from({ length: concurrency }, worker))
   return movies
+}
+
+/**
+ * 补全缺少导演信息的影片（导演类 Top 榜选片使用）。
+ * 豆瓣「看过/想看」列表接口自带 directors，但手动同步失败、早期数据可能为空；
+ * 这里按影片 id 请求详情并补齐导演（顺带补全缺失的演员/简介/题材/地区）。
+ */
+export async function fetchMovieDirectors(movies: MovieEntry[], concurrency = 4): Promise<MovieEntry[]> {
+  const queue = movies.filter((m) => !(m.directors?.length))
+  let idx = 0
+  const filled: MovieEntry[] = []
+  async function worker() {
+    while (idx < queue.length) {
+      const m = queue[idx++]
+      try {
+        const d = await fetchJson(`/movie/${m.id}`)
+        if (Array.isArray(d.directors) && d.directors.length) {
+          m.directors = d.directors.slice(0, 4).map((x: any) => ({ id: String(x.id ?? ''), name: x.name }))
+        }
+        if (!m.actors?.length && Array.isArray(d.actors)) {
+          m.actors = d.actors.slice(0, 8).map((x: any) => ({ id: String(x.id ?? ''), name: x.name }))
+        }
+        if (!m.intro && (d.intro || d.link2)) m.intro = d.intro || d.link2 || ''
+        if (!m.genres?.length && Array.isArray(d.genres)) m.genres = d.genres
+        if (!m.countries?.length && Array.isArray(d.countries)) m.countries = d.countries
+        if (m.directors?.length) filled.push(m)
+      } catch {
+        /* 单条失败可忽略，下次再补 */
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: concurrency }, worker))
+  return filled
 }
 
 /** 尽力同步用户的长篇影评，按 subject id 合并；失败则跳过（可手动补录） */
@@ -152,7 +194,7 @@ export async function syncMovies(
 
   onProgress?.({ phase: '正在补全影片详情…', done: 0, total: all.length })
   let done = 0
-  const queue = all.filter((m) => !m.intro || !m.actors.length)
+  const queue = all.filter((m) => !m.intro || !m.actors?.length || !m.directors?.length)
   let idx = 0
   async function worker() {
     while (idx < queue.length) {
@@ -161,8 +203,8 @@ export async function syncMovies(
         const d = await fetchJson(`/movie/${m.id}`)
         m.intro = m.intro || d.intro || ''
         if (Array.isArray(d.directors)) {
-          m.directors = d.directors.slice(0, 4).map((x: any) => ({ id: String(x.id), name: x.name }))
-          m.actors = (d.actors || []).slice(0, 8).map((x: any) => ({ id: String(x.id), name: x.name }))
+          m.directors = d.directors.slice(0, 4).map((x: any) => ({ id: String(x.id ?? ''), name: x.name }))
+          m.actors = (d.actors || []).slice(0, 8).map((x: any) => ({ id: String(x.id ?? ''), name: x.name }))
         }
         if (!m.genres.length && d.genres) m.genres = d.genres
       } catch { /* 忽略单条失败 */ }
@@ -277,7 +319,7 @@ export async function searchDoubanMovies(query: string): Promise<DoubanSearchRes
   return out
 }
 
-/** 手动同步：把搜索结果转成影库词条（标记为「看过」，记录时间为当前） */
+/** 手动同步：把搜索结果转成影库词条（默认状态为「看过」，由调用方按用户所选状态覆盖；记录时间为当前） */
 export function searchResultToEntry(s: DoubanSearchResult): MovieEntry {
   return {
     id: s.id,

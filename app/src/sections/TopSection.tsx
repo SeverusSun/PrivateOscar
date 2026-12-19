@@ -8,7 +8,7 @@ import { Switch } from '@/components/ui/switch'
 import TextStyleControls, { LocalFontLoaderButton, loadTextGroups, saveTextGroups, DEFAULT_TEXT_GROUPS, groupStyleRules, type PosterTextGroups, type PosterTextStyle } from '@/components/TextStyleControls'
 import { useStore } from '@/store'
 import { proxiedImage } from '@/lib/storage'
-import { resolvePerson, useCreditsLoader } from '@/lib/persons'
+import { getCachedCredits, resolvePerson, useCreditsLoader } from '@/lib/persons'
 import { embedJpegPictureId } from '@/lib/posterMeta'
 import { createSelectionSnapshot } from '@/lib/selection'
 import { dataUrlToBlob, type ExportDraft } from '@/lib/communityApi'
@@ -17,6 +17,7 @@ import UploadPosterDialog from '@/components/UploadPosterDialog'
 import ExportSuccessDialog from '@/components/ExportSuccessDialog'
 import oscarUrl from '@/assets/oscar.png'
 import type { AwardDef } from '@/types'
+import { normalizeName, topCategoryKind } from '@/data/topCategories'
 
 /**
  * Top 榜（Top N）海报与导出页。
@@ -64,11 +65,12 @@ function StarRow({ value, size = 14 }: { value: number | null; size?: number }) 
 /**
  * 榜单海报本体（纯展示，不参与交互；宽 1080，供 html-to-image 截图）。
  *
- * 结构：报头（小金人 / 标题+副标题 / 豆瓣头像）→ 金色分隔线 → 名次内容（列表或网格）→ 页脚日期。
+ * 结构：报头（小金人 / 标题+副标题 / 用户头像或导演头像）→ 金色分隔线 → 名次内容（列表或网格）→ 页脚日期。
  * 所有「pt-*」类名是文字样式覆盖的锚点：pt-title（标题/副标题）、pt-info（名次/电影信息）、pt-citation（颁奖词），
  * 由 TextStyleControls 生成 <style> 规则按组覆盖字体、字号、颜色。
  *
- * @param showAvatar 报头是否显示豆瓣头像；关闭时用等宽占位，避免标题左右偏移
+ * @param showAvatar 报头是否显示用户头像（导演类别下与导演头像互斥，由父组件传入生效值）；关闭时用等宽占位，避免标题左右偏移
+ * @param showDirectorAvatar 导演类别下报头是否显示导演头像（与用户头像互斥）
  * @param showOscar 报头是否显示小金人；关闭时同样用占位保持居中
  * @param medal 前三名是否使用金银铜色调（名次文字 + 行/格淡色底）
  * @param showCitation 是否显示颁奖词（列表版式即右侧栏，网格版式即格子底部）
@@ -76,10 +78,10 @@ function StarRow({ value, size = 14 }: { value: number | null; size?: number }) 
  * @param customTitle 自定义榜单标题；留空回退到「用户名 + 年份/光影生涯 + 类别 + Top N」
  * @param customSubtitle 自定义副标题；留空回退到「PERSONAL TOP N」
  * @param textGroups 三组文字样式（标题/副标题、奖项名/电影信息、颁奖词）
- * @param nameOnly 仅显示电影名：只保留名次与电影名，不渲染人物名与豆瓣评分（列表与网格版式都适用）
+ * @param nameOnly 仅显示名称：普通类别为「仅显示电影名」（只留名次 + 电影名），人物类别（导演/男演/女演）为「仅显示人物名」（只留名次 + 人物名）；关闭时人物类别依次显示 人物 / 电影名 / 豆瓣评分-用户评分
  */
-function TopPoster({ showAvatar, showOscar, medal, showCitation, layout, nameOnly, customTitle, customSubtitle, textGroups = DEFAULT_TEXT_GROUPS }: { showAvatar: boolean; showOscar: boolean; medal: boolean; showCitation: boolean; layout: { cols: number | null; rows: number | null }; nameOnly?: boolean; customTitle?: string; customSubtitle?: string; textGroups?: PosterTextGroups }) {
-  const { profile, year, yearMode, career, topN, topCategory, topPicks, movieById } = useStore()
+function TopPoster({ showAvatar, showDirectorAvatar, showOscar, medal, showCitation, layout, nameOnly, customTitle, customSubtitle, textGroups = DEFAULT_TEXT_GROUPS }: { showAvatar: boolean; showDirectorAvatar: boolean; showOscar: boolean; medal: boolean; showCitation: boolean; layout: { cols: number | null; rows: number | null }; nameOnly?: boolean; customTitle?: string; customSubtitle?: string; textGroups?: PosterTextGroups }) {
+  const { profile, year, yearMode, career, topN, topCategory, topPicks, movieById, movies } = useStore()
   // 三组文字样式：标题/副标题、奖项名/电影信息、颁奖词
   const gt = textGroups.title
   const gi = textGroups.info
@@ -89,6 +91,10 @@ function TopPoster({ showAvatar, showOscar, medal, showCitation, layout, nameOnl
   const fsc = (px: number) => Math.round(px * gc.scale)
   // 人物类类别：海报优先用人物照（导演/男演/女演），电影类类别用电影海报
   const isPersonCategory = topCategory === '导演' || topCategory === '男演' || topCategory === '女演'
+  // 导演类别（Top 类别选择某个导演）：报头可切换为「导演头像」，与用户头像互斥
+  const isDirectorCategory = topCategoryKind(topCategory) === 'director'
+  // 导演姓名归一化后用于在入选影片人物资料 / 演职员缓存中匹配该导演的照片
+  const directorNorm = isDirectorCategory ? normalizeName(topCategory) : ''
   // 标题/副标题：用户自定义优先，否则按范围（光影生涯 / 标记年份 / 上映年份）与类别自动拼接
   const heading =
     customTitle?.trim() ||
@@ -124,17 +130,71 @@ function TopPoster({ showAvatar, showOscar, medal, showCitation, layout, nameOnl
         const pick = topPicks[String(rank)]
         const movie = pick ? movieById(pick.movieId) : undefined
         if (!movie || !pick) return 200
-        const titleLen = `《${movie.title}》`.length
+        const movieTitleText = `《${movie.title}》`
         const personText = isPersonCategory
           ? (resolvePerson(TOP_DIRECTOR_AWARD, { movieId: movie.id, person: pick.person }, movie)?.name ?? '')
           : movie.directors.map((d) => d.name).join(' / ')
-        // 仅显示电影名时，人物行不渲染，也不该把人物名的宽度算进信息列
-        return Math.max(150, titleLen * fsi(15), nameOnly ? 0 : personText.length * fsi(12))
+        // 人物类别：主行是人物名、副行是电影名；其他类别：主行是电影名、副行是导演名。
+        // 仅显示名称时只保留主行，副行的宽度不计入信息列。
+        const primaryText = isPersonCategory ? personText : movieTitleText
+        const secondaryText = isPersonCategory ? movieTitleText : personText
+        return Math.max(150, primaryText.length * fsi(15), nameOnly ? 0 : secondaryText.length * fsi(12))
       }),
     ),
   )
-  // 人物类类别需要演职员数据才能按姓名匹配照片：懒加载入选影片的 credits（已缓存的会直接命中）
-  useCreditsLoader(isPersonCategory ? ranks.map((r) => topPicks[String(r)]?.movieId).filter((id): id is string => !!id) : [])
+  // 演职员数据用于人物照片匹配：人物类类别（导演/男演/女演）与具体导演类别都需要加载 credits；
+  // 具体导演类别额外加载影库中该导演的前几部影片，没选片时也能在缓存里找到导演头像
+  const needsCredits = isPersonCategory || isDirectorCategory
+  const creditMovieIds = needsCredits
+    ? [
+        ...new Set([
+          ...ranks.map((r) => topPicks[String(r)]?.movieId).filter((id): id is string => !!id),
+          ...(isDirectorCategory
+            ? movies
+                .filter((m) => m.directors?.some((d) => normalizeName(d.name) === directorNorm))
+                .slice(0, 4)
+                .map((m) => m.id)
+            : []),
+        ]),
+      ]
+    : []
+  useCreditsLoader(creditMovieIds)
+  // 报头导演头像：
+  // - 导演组里的某个导演类别：取该导演的照片（优先入选影片的手动/豆瓣照片，其次该导演影片的演职员缓存）
+  // - 类型组的「导演」类别（最佳导演榜单）：取榜首名次对应导演的照片
+  const headerDirector = (() => {
+    const resolvedPick = (rank: number) => {
+      const pick = topPicks[String(rank)]
+      if (!pick) return null
+      const movie = movieById(pick.movieId)
+      if (!movie) return null
+      const resolved = resolvePerson(TOP_DIRECTOR_AWARD, { movieId: movie.id, person: pick.person }, movie)
+      return resolved.image ? { resolved, movie } : null
+    }
+    if (isDirectorCategory) {
+      for (const rank of ranks) {
+        const item = resolvedPick(rank)
+        if (!item) continue
+        const { resolved, movie } = item
+        const nameMatched = Boolean(resolved.name) && normalizeName(resolved.name) === directorNorm
+        const movieMatched = movie.directors?.some((d) => normalizeName(d.name) === directorNorm)
+        if (nameMatched || (!resolved.name && movieMatched)) return { image: resolved.image, manual: resolved.manual }
+      }
+      for (const movie of movies) {
+        if (!movie.directors?.some((d) => normalizeName(d.name) === directorNorm)) continue
+        const matched = getCachedCredits(movie.id)?.find((c) => c.avatar && normalizeName(c.name) === directorNorm)
+        if (matched?.avatar) return { image: matched.avatar, manual: false }
+      }
+      return null
+    }
+    if (topCategory === '导演') {
+      for (const rank of ranks) {
+        const item = resolvedPick(rank)
+        if (item) return { image: item.resolved.image, manual: item.resolved.manual }
+      }
+    }
+    return null
+  })()
   return (
     <div
       id="top-poster"
@@ -149,7 +209,7 @@ function TopPoster({ showAvatar, showOscar, medal, showCitation, layout, nameOnl
           groupStyleRules('#top-poster', 'pt-citation', gc),
         ].filter(Boolean).join('\n')}</style>
       ) : null}
-      {/* 报头：小金人（可关） + 标题/副标题 + 豆瓣头像；关闭时用等宽占位保持标题居中 */}
+      {/* 报头：小金人（可关） + 标题/副标题 + 用户头像或导演头像（导演类别）；关闭时用等宽占位保持标题居中 */}
       <div className="flex items-center justify-between">
         {showOscar ? (
           <img src={oscarUrl} alt="奥斯卡小金人" style={{ width: 36 }} crossOrigin="anonymous" />
@@ -162,7 +222,19 @@ function TopPoster({ showAvatar, showOscar, medal, showCitation, layout, nameOnl
             {heading}
           </div>
         </div>
-        {showAvatar && profile?.avatar ? (
+        {showDirectorAvatar ? (
+          headerDirector?.image ? (
+            <img
+              src={headerDirector.manual ? headerDirector.image : proxiedImage(headerDirector.image)}
+              alt={`${topCategory} 导演头像`}
+              referrerPolicy="no-referrer"
+              crossOrigin="anonymous"
+              style={{ width: 104, height: 104, borderRadius: '50%', border: '3px solid #c9a227', objectFit: 'cover' }}
+            />
+          ) : (
+            <div style={{ width: 104 }} />
+          )
+        ) : showAvatar && profile?.avatar ? (
           <img
             src={proxiedImage(profile.avatar)}
             alt={profile.name}
@@ -185,10 +257,13 @@ function TopPoster({ showAvatar, showOscar, medal, showCitation, layout, nameOnl
             const resolved = isPersonCategory && movie && pick ? resolvePerson(TOP_DIRECTOR_AWARD, { movieId: movie.id, person: pick.person }, movie) : null
             const citation = pick ? (pick.citation?.trim() || movie?.shortComment.trim() || '') : ''
             const cellWidth = Math.floor((984 - (cols - 1) * 16) / cols) - 16
-            const titleText = movie ? `《${movie.title}》` : ''
+            const movieTitleText = movie ? `《${movie.title}》` : ''
             const personText = movie ? (isPersonCategory ? (resolved?.name ?? '') : movie.directors.map((d) => d.name).join(' / ')) : ''
-            const titleSize = Math.max(fsi(10), Math.min(fsi(cols >= 4 ? 15 : 18), Math.floor((cellWidth * 0.98) / Math.max(1, titleText.length))))
-            const personSize = Math.max(fsi(9), Math.min(fsi(13), Math.floor((cellWidth * 0.98) / Math.max(1, personText.length))))
+            // 人物类别主行为人物名、副行为电影名；其他类别主行为电影名、副行为导演名
+            const primaryText = isPersonCategory ? personText : movieTitleText
+            const secondaryText = isPersonCategory ? movieTitleText : personText
+            const titleSize = Math.max(fsi(10), Math.min(fsi(cols >= 4 ? 15 : 18), Math.floor((cellWidth * 0.98) / Math.max(1, primaryText.length))))
+            const personSize = Math.max(fsi(9), Math.min(fsi(13), Math.floor((cellWidth * 0.98) / Math.max(1, secondaryText.length))))
             const rankColor = medal ? (rank === 1 ? GOLD : rank === 2 ? '#9aa3ad' : rank === 3 ? '#b0793a' : GOLD) : GOLD
             const medalBg = medal ? (rank === 1 ? 'rgba(201,162,39,0.10)' : rank === 2 ? 'rgba(154,163,173,0.12)' : rank === 3 ? 'rgba(176,121,58,0.10)' : undefined) : undefined
             return (
@@ -210,14 +285,14 @@ function TopPoster({ showAvatar, showOscar, medal, showCitation, layout, nameOnl
                         <img src={proxiedImage(movie.poster)} alt={movie.title} referrerPolicy="no-referrer" crossOrigin="anonymous" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                       ) : null}
                     </div>
-                    {/* 电影名与人物名各占一行；字号按格子宽度 / 字数自适应，过长才截断 */}
+                    {/* 主行（电影名或人物名）与副行各占一行；字号按格子宽度 / 字数自适应，过长才截断 */}
                     <div className="pt-info mt-1.5 w-full truncate text-center font-bold leading-tight text-[#111827]" style={{ fontSize: titleSize }}>
-                      {titleText}
+                      {primaryText || '—'}
                     </div>
-                    {/* 「仅显示电影名」开启时不渲染人物行与评分行，只留名次 + 电影名 */}
+                    {/* 「仅显示电影名/人物名」开启时不渲染副行与评分行，只留名次 + 主行名称 */}
                     {!nameOnly && (
                       <div className="pt-info w-full truncate text-center leading-snug text-[#4b5563]" style={{ fontSize: personSize }}>
-                        {personText || '—'}
+                        {secondaryText || '—'}
                       </div>
                     )}
                     {!nameOnly && (
@@ -255,10 +330,13 @@ function TopPoster({ showAvatar, showOscar, medal, showCitation, layout, nameOnl
             // 颁奖词列宽全榜统一（按最长一条自适应），信息列同宽；片名/人物名字号按信息列宽度收缩，保证各行海报位置一致
             const citationWidth = showCitation ? listCitationWidth : 0
             const infoWidth = listInfoWidth
-            const titleText = movie ? `《${movie.title}》` : ''
+            const movieTitleText = movie ? `《${movie.title}》` : ''
             const personText = movie ? (isPersonCategory ? (resolved?.name ?? '') : movie.directors.map((d) => d.name).join(' / ')) : ''
-            const titleSize = Math.max(fsi(11), Math.min(fsi(22), Math.floor((infoWidth * 0.98) / Math.max(1, titleText.length))))
-            const personSize = Math.max(fsi(10), Math.min(fsi(15), Math.floor((infoWidth * 0.98) / Math.max(1, personText.length))))
+            // 人物类别：主行=人物名（粗体）、副行=电影名；其他类别：主行=电影名（粗体）、副行=导演名
+            const primaryText = isPersonCategory ? personText : movieTitleText
+            const secondaryText = isPersonCategory ? movieTitleText : personText
+            const titleSize = Math.max(fsi(11), Math.min(fsi(22), Math.floor((infoWidth * 0.98) / Math.max(1, primaryText.length))))
+            const personSize = Math.max(fsi(10), Math.min(fsi(15), Math.floor((infoWidth * 0.98) / Math.max(1, secondaryText.length))))
             // 前三名金银铜色调（可开关），关闭后所有名次统一烫金色
             const rankColor = medal ? (rank === 1 ? GOLD : rank === 2 ? '#9aa3ad' : rank === 3 ? '#b0793a' : GOLD) : GOLD
             const medalBg = medal ? (rank === 1 ? 'rgba(201,162,39,0.10)' : rank === 2 ? 'rgba(154,163,173,0.12)' : rank === 3 ? 'rgba(176,121,58,0.10)' : undefined) : undefined
@@ -303,11 +381,11 @@ function TopPoster({ showAvatar, showOscar, medal, showCitation, layout, nameOnl
                         TOP {rank}
                       </div>
                       <div className="pt-info truncate font-bold leading-tight text-[#111827]" style={{ fontSize: titleSize }}>
-                        {titleText}
+                        {primaryText || '—'}
                       </div>
                       {!nameOnly && (
                         <div className="pt-info truncate leading-snug text-[#4b5563]" style={{ fontSize: personSize }}>
-                          {personText || '—'}
+                          {secondaryText || '—'}
                         </div>
                       )}
                       {!nameOnly && (
@@ -348,6 +426,11 @@ function TopPoster({ showAvatar, showOscar, medal, showCitation, layout, nameOnl
 export default function TopSection() {
   const store = useStore()
   const { profile, year, yearMode, career, topN, topCategory, activeAwards } = store
+  // 人物类类别（类型组里的导演/男演/女演）：Top 榜开关文案与海报主行随之切换成「人物名」。
+  const isPersonCategory = topCategory === '导演' || topCategory === '男演' || topCategory === '女演'
+  // 导演类别：导演组里的某个导演，或类型组的「导演」榜单（最佳导演）——报头可改为显示导演头像
+  const isDirectorCategory = topCategoryKind(topCategory) === 'director'
+  const showDirectorOption = isDirectorCategory || topCategory === '导演'
   // 导出与上传：exporting 控制按钮 loading；uploadDraft 是导出成功后带 EXIF UUID 的 JPEG 草稿；
   // 两个弹窗分别对应「上传到人人奥斯卡」与「导出成功（支持作者/分享本站）」，关闭上传会回到导出成功弹窗。
   const [exporting, setExporting] = useState(false)
@@ -359,12 +442,17 @@ export default function TopSection() {
   // 自定义标题/副标题：为空时回退到 defaultTitle / defaultSubtitle（见下方拼接）；改动即写 localStorage。
   const [customTitle, setCustomTitle] = useState(() => localStorage.getItem('top-custom-title') ?? '')
   const [customSubtitle, setCustomSubtitle] = useState(() => localStorage.getItem('top-custom-subtitle') ?? '')
-  // 四个外观开关，默认开启（localStorage 里存 '0' 表示关闭）；与预览、导出共用同一份状态。
+  // 外观开关，默认开启（localStorage 里存 '0' 表示关闭）；与预览、导出共用同一份状态。
   const [showAvatar, setShowAvatar] = useState(() => localStorage.getItem('top-show-avatar') !== '0')
+  // 报头显示导演头像（仅导演类别可用，默认关）；与用户头像互斥，同一时间只生效一个。
+  // 导演类别下开启导演头像时用户头像开关自动视为关闭，切回其他类别后恢复用户头像原偏好。
+  const [showDirectorAvatar, setShowDirectorAvatar] = useState(() => localStorage.getItem('top-show-director-avatar') === '1')
+  const directorAvatarOn = showDirectorOption && showDirectorAvatar
+  const userAvatarOn = showAvatar && !directorAvatarOn
   const [showOscar, setShowOscar] = useState(() => localStorage.getItem('poster-show-oscar') !== '0')
   const [medal, setMedal] = useState(() => localStorage.getItem('top-show-medal') !== '0')
   const [showCitation, setShowCitation] = useState(() => localStorage.getItem('top-show-citation') !== '0')
-  // 仅显示电影名：开启后信息列只留「TOP n + 电影名」，人物名与豆瓣评分不渲染（列表/网格都生效）
+  // 仅显示电影名/人物名：开启后信息列只留「TOP n + 主行名称」，副行与评分不渲染（列表/网格都生效）；人物类别的开关文案为「仅显示人物名」
   const [nameOnly, setNameOnly] = useState(() => localStorage.getItem('top-name-only') === '1')
   // 词条排列：cols=每行个数（null 表示由 rows 推导），rows=固定行数（null 自动）。
   // 默认规则：Top 9 用 3×3，其余用列表版式（1 列）。
@@ -549,14 +637,30 @@ export default function TopSection() {
           </label>
           <label className="flex cursor-pointer items-center gap-2 text-sm">
             <Switch
-              checked={showAvatar}
+              checked={userAvatarOn}
               onCheckedChange={(on) => {
+                if (on) {
+                  setShowDirectorAvatar(false)
+                  localStorage.setItem('top-show-director-avatar', '0')
+                }
                 setShowAvatar(on)
                 localStorage.setItem('top-show-avatar', on ? '1' : '0')
               }}
             />
-            报头显示豆瓣头像
+            报头显示用户头像
           </label>
+          {showDirectorOption && (
+            <label className="flex cursor-pointer items-center gap-2 text-sm">
+              <Switch
+                checked={directorAvatarOn}
+                onCheckedChange={(on) => {
+                  setShowDirectorAvatar(on)
+                  localStorage.setItem('top-show-director-avatar', on ? '1' : '0')
+                }}
+              />
+              报头显示导演头像
+            </label>
+          )}
           <label className="flex cursor-pointer items-center gap-2 text-sm">
             <Switch
               checked={medal}
@@ -585,7 +689,7 @@ export default function TopSection() {
                 localStorage.setItem('top-name-only', on ? '1' : '0')
               }}
             />
-            仅显示电影名
+            {isPersonCategory ? '仅显示人物名' : '仅显示电影名'}
           </label>
         </div>
         {/* 导出清晰度：只影响导出图（1080×ratio），不影响预览 */}
@@ -668,7 +772,7 @@ export default function TopSection() {
       {/* 预览：自适应缩放展示 1080 宽的榜单；缩放只影响这里，导出仍按 1080 原始宽度渲染 */}
       <div ref={previewRef} className="space-y-8 overflow-x-auto rounded-md border bg-[#e5e5dd] p-6">
         <div className="origin-top-left" style={{ transform: `scale(${scale})` }}>
-          <TopPoster showAvatar={showAvatar} showOscar={showOscar} medal={medal} showCitation={showCitation} layout={layout} nameOnly={nameOnly} customTitle={customTitle} customSubtitle={customSubtitle} textGroups={textGroups} />
+          <TopPoster showAvatar={userAvatarOn} showDirectorAvatar={directorAvatarOn} showOscar={showOscar} medal={medal} showCitation={showCitation} layout={layout} nameOnly={nameOnly} customTitle={customTitle} customSubtitle={customSubtitle} textGroups={textGroups} />
         </div>
       </div>
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">预览按 {Math.round(scale * 100)}% 自适应缩放显示。当前导出 {ratio}x 清晰度：榜单宽约 {1080 * ratio} px，高度随名次数量变化。</p>
