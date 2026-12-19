@@ -14,6 +14,26 @@ export function getCachedCredits(movieId: string): CreditEntry[] | null {
   }
 }
 
+const DIRECTOR_AVATAR_PREFIX = 'douban-director-avatar:'
+
+/** 读取按导演姓名缓存的头像（网页搜索兜底结果） */
+export function getCachedDirectorAvatar(name: string): string {
+  try {
+    return localStorage.getItem(DIRECTOR_AVATAR_PREFIX + name) || ''
+  } catch {
+    return ''
+  }
+}
+
+/** 写入按导演姓名缓存的头像 */
+export function saveCachedDirectorAvatar(name: string, avatar: string): void {
+  try {
+    localStorage.setItem(DIRECTOR_AVATAR_PREFIX + name, avatar)
+  } catch {
+    /* 忽略存储失败 */
+  }
+}
+
 export interface ResolvedPerson {
   name: string
   image: string

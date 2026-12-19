@@ -242,6 +242,34 @@ export async function fetchCredits(movieId: string): Promise<CreditEntry[]> {
   }))
 }
 
+/** 去掉人名里的间隔号、空白与大小写差异，便于比较 */
+function normalizePersonName(value: string): string {
+  return value.replace(/[·・\s\-‐–—]/g, '').toLowerCase()
+}
+
+/**
+ * 按导演姓名在豆瓣网页搜索中匹配影人条目，返回其头像 URL（找不到返回空字符串）。
+ * 用于报头导演头像兜底：当影库里该导演的影片缺少 director 信息、或演职员缓存尚未加载时，
+ * 仍能直接拿到导演照片。网页搜索会对影人条目返回带 /celebrity/ 的 cover_url。
+ */
+export async function fetchDirectorAvatar(name: string): Promise<string> {
+  const q = name.trim()
+  if (!q) return ''
+  const html = await fetchMovieText(`/subject_search?search_text=${encodeURIComponent(q)}&cat=1002`)
+  const data = extractWindowData(html)
+  const target = normalizePersonName(q)
+  for (const it of (data.items || []) as any[]) {
+    const cover = String(it?.cover_url || '')
+    if (!cover.includes('/celebrity/')) continue
+    const title = String(it?.title || '').replace(/\u200e/g, '').trim()
+    const head = title.split(/\s+/)[0] || ''
+    const normTitle = normalizePersonName(title)
+    // 影人条目标题形如「英格玛·伯格曼 Ingmar Bergman」：优先比较中文名前缀，再做一次完整比较兜底
+    if (normalizePersonName(head) === target || normTitle === target || normTitle.startsWith(target)) return cover
+  }
+  return ''
+}
+
 /* ---------- 网页版影片搜索（手动同步用） ---------- */
 
 /** 经 movie.douban.com 代理抓取网页文本（/api/douban-movie） */

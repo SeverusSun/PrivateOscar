@@ -284,7 +284,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
         // 豆瓣演职员缓存
         for (const key of Object.keys(localStorage)) {
-          if (key.startsWith('douban-credits:')) localStorage.removeItem(key)
+          if (key.startsWith('douban-credits:') || key.startsWith('douban-director-avatar:')) localStorage.removeItem(key)
         }
         setState({ ...defaultState, createdAt: new Date().toISOString() })
       },      patchResult: (awardId, patch) =>

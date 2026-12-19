@@ -8,7 +8,8 @@ import { Switch } from '@/components/ui/switch'
 import TextStyleControls, { LocalFontLoaderButton, loadTextGroups, saveTextGroups, DEFAULT_TEXT_GROUPS, groupStyleRules, type PosterTextGroups, type PosterTextStyle } from '@/components/TextStyleControls'
 import { useStore } from '@/store'
 import { proxiedImage } from '@/lib/storage'
-import { getCachedCredits, resolvePerson, useCreditsLoader } from '@/lib/persons'
+import { getCachedCredits, getCachedDirectorAvatar, resolvePerson, saveCachedDirectorAvatar, useCreditsLoader } from '@/lib/persons'
+import { fetchDirectorAvatar } from '@/lib/douban'
 import { embedJpegPictureId } from '@/lib/posterMeta'
 import { createSelectionSnapshot } from '@/lib/selection'
 import { dataUrlToBlob, type ExportDraft } from '@/lib/communityApi'
@@ -80,7 +81,7 @@ function StarRow({ value, size = 14 }: { value: number | null; size?: number }) 
  * @param textGroups 三组文字样式（标题/副标题、奖项名/电影信息、颁奖词）
  * @param nameOnly 仅显示名称：普通类别为「仅显示电影名」（只留名次 + 电影名），人物类别（导演/男演/女演）为「仅显示人物名」（只留名次 + 人物名）；关闭时人物类别依次显示 人物 / 电影名 / 豆瓣评分-用户评分
  */
-function TopPoster({ showAvatar, showDirectorAvatar, showOscar, medal, showCitation, layout, nameOnly, customTitle, customSubtitle, textGroups = DEFAULT_TEXT_GROUPS }: { showAvatar: boolean; showDirectorAvatar: boolean; showOscar: boolean; medal: boolean; showCitation: boolean; layout: { cols: number | null; rows: number | null }; nameOnly?: boolean; customTitle?: string; customSubtitle?: string; textGroups?: PosterTextGroups }) {
+function TopPoster({ showAvatar, showDirectorAvatar, showOscar, medal, showCitation, layout, nameOnly, customTitle, customSubtitle, textGroups = DEFAULT_TEXT_GROUPS, directorAvatar }: { showAvatar: boolean; showDirectorAvatar: boolean; showOscar: boolean; medal: boolean; showCitation: boolean; layout: { cols: number | null; rows: number | null }; nameOnly?: boolean; customTitle?: string; customSubtitle?: string; textGroups?: PosterTextGroups; directorAvatar?: string }) {
   const { profile, year, yearMode, career, topN, topCategory, topPicks, movieById, movies } = useStore()
   // 三组文字样式：标题/副标题、奖项名/电影信息、颁奖词
   const gt = textGroups.title
@@ -185,6 +186,8 @@ function TopPoster({ showAvatar, showDirectorAvatar, showOscar, medal, showCitat
         const matched = getCachedCredits(movie.id)?.find((c) => c.avatar && normalizeName(c.name) === directorNorm)
         if (matched?.avatar) return { image: matched.avatar, manual: false }
       }
+      // 兜底：按导演姓名从豆瓣网页搜索取影人头像（不依赖影库 directors 元数据或演职员缓存）
+      if (directorAvatar) return { image: directorAvatar, manual: false }
       return null
     }
     if (topCategory === '导演') {
@@ -431,6 +434,36 @@ export default function TopSection() {
   // 导演类别：导演组里的某个导演，或类型组的「导演」榜单（最佳导演）——报头可改为显示导演头像
   const isDirectorCategory = topCategoryKind(topCategory) === 'director'
   const showDirectorOption = isDirectorCategory || topCategory === '导演'
+  // 导演头像兜底：按导演姓名从豆瓣网页搜索取影人头像（缓存到 localStorage），
+  // 不依赖影库里该导演影片的 directors 元数据或演职员缓存是否已加载。
+  const [directorAvatar, setDirectorAvatar] = useState(() =>
+    isDirectorCategory ? getCachedDirectorAvatar(topCategory) : '',
+  )
+  const [avatarAttempt, setAvatarAttempt] = useState(0)
+  useEffect(() => {
+    if (!isDirectorCategory) {
+      setDirectorAvatar('')
+      return
+    }
+    const cached = getCachedDirectorAvatar(topCategory)
+    if (cached) {
+      setDirectorAvatar(cached)
+      return
+    }
+    let cancelled = false
+    void fetchDirectorAvatar(topCategory)
+      .then((url) => {
+        if (cancelled || !url) return
+        saveCachedDirectorAvatar(topCategory, url)
+        setDirectorAvatar(url)
+      })
+      .catch(() => {
+        /* 搜索失败时静默忽略，重新打开导演头像开关会再次尝试 */
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [isDirectorCategory, topCategory, avatarAttempt])
   // 导出与上传：exporting 控制按钮 loading；uploadDraft 是导出成功后带 EXIF UUID 的 JPEG 草稿；
   // 两个弹窗分别对应「上传到人人奥斯卡」与「导出成功（支持作者/分享本站）」，关闭上传会回到导出成功弹窗。
   const [exporting, setExporting] = useState(false)
@@ -656,6 +689,8 @@ export default function TopSection() {
                 onCheckedChange={(on) => {
                   setShowDirectorAvatar(on)
                   localStorage.setItem('top-show-director-avatar', on ? '1' : '0')
+                  // 打开开关时重试一次头像获取（例如上次搜索因网络/限流失败）
+                  if (on) setAvatarAttempt((n) => n + 1)
                 }}
               />
               报头显示导演头像
@@ -772,7 +807,7 @@ export default function TopSection() {
       {/* 预览：自适应缩放展示 1080 宽的榜单；缩放只影响这里，导出仍按 1080 原始宽度渲染 */}
       <div ref={previewRef} className="space-y-8 overflow-x-auto rounded-md border bg-[#e5e5dd] p-6">
         <div className="origin-top-left" style={{ transform: `scale(${scale})` }}>
-          <TopPoster showAvatar={userAvatarOn} showDirectorAvatar={directorAvatarOn} showOscar={showOscar} medal={medal} showCitation={showCitation} layout={layout} nameOnly={nameOnly} customTitle={customTitle} customSubtitle={customSubtitle} textGroups={textGroups} />
+          <TopPoster showAvatar={userAvatarOn} showDirectorAvatar={directorAvatarOn} showOscar={showOscar} medal={medal} showCitation={showCitation} layout={layout} nameOnly={nameOnly} customTitle={customTitle} customSubtitle={customSubtitle} textGroups={textGroups} directorAvatar={directorAvatarOn ? directorAvatar : ''} />
         </div>
       </div>
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">预览按 {Math.round(scale * 100)}% 自适应缩放显示。当前导出 {ratio}x 清晰度：榜单宽约 {1080 * ratio} px，高度随名次数量变化。</p>
