@@ -15,6 +15,7 @@ import { dataUrlToBlob, type ExportDraft } from '@/lib/communityApi'
 import { trackPosterExport } from '@/lib/communityEvents'
 import UploadPosterDialog from '@/components/UploadPosterDialog'
 import ExportSuccessDialog from '@/components/ExportSuccessDialog'
+import SiteQrFooter, { useSiteQrCode } from '@/components/SiteQrFooter'
 import oscarUrl from '@/assets/oscar.png'
 import oscarSilhouetteUrl from '@/assets/oscar-silhouette.png'
 import { TBD_ID } from '@/types'
@@ -87,7 +88,7 @@ function ListLine({ movie, person, color, winner, directorAward, scale = 1 }: { 
 }
 
 /** 海报一：私人奥斯卡海报（奖项名在上、图片居中、片名/导演/评分在下；支持 2 / 4 / 6 列切换；无颁奖词） */
-function GrandPoster({ awards, cols, showAvatar, showOscar, nameOnly, customTitle, customSubtitle, textGroups = DEFAULT_TEXT_GROUPS }: { awards: AwardDef[]; cols: 2 | 4 | 6; showAvatar: boolean; showOscar: boolean; nameOnly?: boolean; customTitle?: string; customSubtitle?: string; textGroups?: PosterTextGroups }) {
+function GrandPoster({ awards, cols, showAvatar, showOscar, nameOnly, showQr, qrUrl, customTitle, customSubtitle, textGroups = DEFAULT_TEXT_GROUPS }: { awards: AwardDef[]; cols: 2 | 4 | 6; showAvatar: boolean; showOscar: boolean; nameOnly?: boolean; showQr: boolean; qrUrl: string; customTitle?: string; customSubtitle?: string; textGroups?: PosterTextGroups }) {
   const { profile, movieById, year, yearMode, career, getResult } = useStore()
   // 单元格宽度不变：2 列 470、4/6 列 235；6 列时整幅宽度约为 4 列的 1.5 倍
   const imgW = cols === 2 ? 470 : 235
@@ -219,12 +220,13 @@ function GrandPoster({ awards, cols, showAvatar, showOscar, nameOnly, customTitl
       <div className="pt-title mt-6 text-center tracking-widest text-[#9ca3af]" style={{ fontSize: fst(12) }}>
         — {new Date().toISOString().slice(0, 10)} · 由「私人奥斯卡」生成 —
       </div>
+      {showQr && <SiteQrFooter qrUrl={qrUrl} width={posterW} />}
     </div>
   )
 }
 
 /** 海报二：详细提名列表海报（仅文字；获奖烫金，提名墨绿） */
-function ListPoster({ awards, showAvatar, showOscar, showCitation, customTitle, customSubtitle, textGroups = DEFAULT_TEXT_GROUPS }: { awards: AwardDef[]; showAvatar: boolean; showOscar: boolean; showCitation: boolean; customTitle?: string; customSubtitle?: string; textGroups?: PosterTextGroups }) {
+function ListPoster({ awards, showAvatar, showOscar, showCitation, showQr, qrUrl, customTitle, customSubtitle, textGroups = DEFAULT_TEXT_GROUPS }: { awards: AwardDef[]; showAvatar: boolean; showOscar: boolean; showCitation: boolean; showQr: boolean; qrUrl: string; customTitle?: string; customSubtitle?: string; textGroups?: PosterTextGroups }) {
   const { profile, movieById, year, yearMode, career, getResult } = useStore()
   // 三组文字样式：标题/副标题、奖项名/电影信息、颁奖词
   const gt = textGroups.title
@@ -336,6 +338,7 @@ function ListPoster({ awards, showAvatar, showOscar, showCitation, customTitle, 
       <div className="pt-title mt-8 text-center tracking-widest text-[#9ca3af]" style={{ fontSize: fst(12) }}>
         — {new Date().toISOString().slice(0, 10)} · 由「私人奥斯卡」生成 —
       </div>
+      {showQr && <SiteQrFooter qrUrl={qrUrl} width={1000} />}
     </div>
   )
 }
@@ -363,6 +366,9 @@ export default function PosterSection() {
   const [nameOnly, setNameOnly] = useState(() => localStorage.getItem('poster-name-only') === '1')
   // 完整名单是否显示颁奖词（关闭后其余信息居中）
   const [listCitation, setListCitation] = useState(() => localStorage.getItem('poster-list-citation') !== '0')
+  // 显示网站二维码（海报与名单底部站点信息段落），默认开启，奥斯卡与 Top 榜共用同一开关
+  const [showQr, setShowQr] = useState(() => localStorage.getItem('site-show-qr') !== '0')
+  const qrUrl = useSiteQrCode()
   // 海报/名单三组文字样式（标题/副标题、奖项名/电影信息、颁奖词），各自保存在 localStorage
   const [grandGroups, setGrandGroups] = useState<PosterTextGroups>(() => loadTextGroups('poster-grand-text'))
   const [listGroups, setListGroups] = useState<PosterTextGroups>(() => loadTextGroups('poster-list-text'))
@@ -435,6 +441,13 @@ export default function PosterSection() {
     } finally {
       setExporting(null)
     }
+  }
+
+  function exportCurrent() {
+    if (preview === 'grand') {
+      return exportPoster('grand-poster', career ? '光影生涯奥斯卡海报.jpg' : `${year}${yearMode === 'release' ? '上映' : ''}私人奥斯卡海报.jpg`)
+    }
+    return exportPoster('list-poster', career ? '光影生涯奥斯卡完整名单.jpg' : `${year}${yearMode === 'release' ? '上映' : ''}私人奥斯卡完整名单.jpg`)
   }
 
   const awardedCount = activeAwards.length
@@ -528,6 +541,16 @@ export default function PosterSection() {
               }}
             />
             报头显示用户头像
+          </label>
+          <label className="flex cursor-pointer items-center gap-2 text-sm">
+            <Switch
+              checked={showQr}
+              onCheckedChange={(on) => {
+                setShowQr(on)
+                localStorage.setItem('site-show-qr', on ? '1' : '0')
+              }}
+            />
+            显示网站二维码
           </label>
           {preview === 'list' && (
           <label className="flex cursor-pointer items-center gap-2 text-sm">
@@ -677,17 +700,10 @@ export default function PosterSection() {
         </div>
         )}
         <div className="flex flex-wrap gap-2 border-t pt-3">
-          {preview === 'grand' ? (
-            <Button onClick={() => exportPoster('grand-poster', career ? '光影生涯奥斯卡海报.jpg' : `${year}${yearMode === 'release' ? '上映' : ''}私人奥斯卡海报.jpg`)} disabled={!!exporting}>
-              {exporting === 'grand-poster' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
-              导出海报
-            </Button>
-          ) : (
-            <Button onClick={() => exportPoster('list-poster', career ? '光影生涯奥斯卡完整名单.jpg' : `${year}${yearMode === 'release' ? '上映' : ''}私人奥斯卡完整名单.jpg`)} disabled={!!exporting}>
-              {exporting === 'list-poster' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
-              导出完整名单
-            </Button>
-          )}
+          <Button onClick={exportCurrent} disabled={!!exporting}>
+            {exporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+            {preview === 'grand' ? '导出海报' : '导出完整名单'}
+          </Button>
         </div>
       </div>
 
@@ -695,17 +711,24 @@ export default function PosterSection() {
       <div ref={previewRef} className="space-y-8 overflow-x-auto rounded-md border bg-[#e5e5dd] p-6">
         {preview === 'grand' ? (
           <div className="origin-top-left" style={{ transform: `scale(${scale})` }}>
-            <GrandPoster awards={activeAwards} cols={cols} showAvatar={showAvatar} showOscar={showOscar} nameOnly={nameOnly} customTitle={customTitle} customSubtitle={customSubtitle} textGroups={grandGroups} />
+            <GrandPoster awards={activeAwards} cols={cols} showAvatar={showAvatar} showOscar={showOscar} nameOnly={nameOnly} showQr={showQr} qrUrl={qrUrl} customTitle={customTitle} customSubtitle={customSubtitle} textGroups={grandGroups} />
           </div>
         ) : (
           <div className="origin-top-left" style={{ transform: `scale(${scale})` }}>
-            <ListPoster awards={activeAwards} showAvatar={showAvatar} showOscar={showOscar} showCitation={listCitation} customTitle={customListTitle} customSubtitle={customListSubtitle} textGroups={listGroups} />
+            <ListPoster awards={activeAwards} showAvatar={showAvatar} showOscar={showOscar} showCitation={listCitation} showQr={showQr} qrUrl={qrUrl} customTitle={customListTitle} customSubtitle={customListSubtitle} textGroups={listGroups} />
           </div>
         )}
       </div>
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <Trophy className="h-3.5 w-3.5 text-[#c9a227]" /> 预览按 {Math.round(scale * 100)}% 自适应缩放显示。当前导出 {ratio}x 清晰度：海报宽约 {grandW * ratio} px，名单海报宽约 {1000 * ratio} px，高度随奖项数量变化。
       </p>
+      {/* 底部导出入口：与顶部导出按钮等价，滚动到预览底部时无需回到设置区 */}
+      <div className="flex justify-center pt-2">
+        <Button size="lg" className="px-10" onClick={exportCurrent} disabled={!!exporting}>
+          {exporting ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <Download className="mr-2 h-5 w-5" />}
+          {preview === 'grand' ? '导出海报' : '导出完整名单'}
+        </Button>
+      </div>
       <ExportSuccessDialog open={exportSuccessOpen} onOpenChange={setExportSuccessOpen} onUpload={() => setUploadOpen(true)} />
       <UploadPosterDialog
         draft={uploadDraft}

@@ -16,6 +16,7 @@ import { dataUrlToBlob, type ExportDraft } from '@/lib/communityApi'
 import { trackPosterExport } from '@/lib/communityEvents'
 import UploadPosterDialog from '@/components/UploadPosterDialog'
 import ExportSuccessDialog from '@/components/ExportSuccessDialog'
+import SiteQrFooter, { useSiteQrCode } from '@/components/SiteQrFooter'
 import oscarUrl from '@/assets/oscar.png'
 import type { AwardDef } from '@/types'
 import { normalizeName, topCategoryKind } from '@/data/topCategories'
@@ -81,7 +82,7 @@ function StarRow({ value, size = 14 }: { value: number | null; size?: number }) 
  * @param textGroups 三组文字样式（标题/副标题、奖项名/电影信息、颁奖词）
  * @param nameOnly 仅显示名称：普通类别为「仅显示电影名」（只留名次 + 电影名），人物类别（导演/男演/女演）为「仅显示人物名」（只留名次 + 人物名）；关闭时人物类别依次显示 人物 / 电影名 / 豆瓣评分-用户评分
  */
-function TopPoster({ showAvatar, showDirectorAvatar, showOscar, medal, showCitation, layout, nameOnly, customTitle, customSubtitle, textGroups = DEFAULT_TEXT_GROUPS, directorAvatar }: { showAvatar: boolean; showDirectorAvatar: boolean; showOscar: boolean; medal: boolean; showCitation: boolean; layout: { cols: number | null; rows: number | null }; nameOnly?: boolean; customTitle?: string; customSubtitle?: string; textGroups?: PosterTextGroups; directorAvatar?: string }) {
+function TopPoster({ showAvatar, showDirectorAvatar, showOscar, medal, showCitation, layout, nameOnly, showQr, qrUrl, customTitle, customSubtitle, textGroups = DEFAULT_TEXT_GROUPS, directorAvatar }: { showAvatar: boolean; showDirectorAvatar: boolean; showOscar: boolean; medal: boolean; showCitation: boolean; layout: { cols: number | null; rows: number | null }; nameOnly?: boolean; showQr: boolean; qrUrl: string; customTitle?: string; customSubtitle?: string; textGroups?: PosterTextGroups; directorAvatar?: string }) {
   const { profile, year, yearMode, career, topN, topCategory, topPicks, movieById, movies } = useStore()
   // 三组文字样式：标题/副标题、奖项名/电影信息、颁奖词
   const gt = textGroups.title
@@ -421,6 +422,7 @@ function TopPoster({ showAvatar, showDirectorAvatar, showOscar, medal, showCitat
       <div className="pt-title mt-8 text-center tracking-widest text-[#9ca3af]" style={{ fontSize: fst(12) }}>
         — {new Date().toISOString().slice(0, 10)} · 由「私人奥斯卡」生成 —
       </div>
+      {showQr && <SiteQrFooter qrUrl={qrUrl} width={1080} />}
     </div>
   )
 }
@@ -487,6 +489,9 @@ export default function TopSection() {
   const [showCitation, setShowCitation] = useState(() => localStorage.getItem('top-show-citation') !== '0')
   // 仅显示电影名/人物名：开启后信息列只留「TOP n + 主行名称」，副行与评分不渲染（列表/网格都生效）；人物类别的开关文案为「仅显示人物名」
   const [nameOnly, setNameOnly] = useState(() => localStorage.getItem('top-name-only') === '1')
+  // 显示网站二维码（榜单底部站点信息段落），默认开启，奥斯卡与 Top 榜共用同一开关
+  const [showQr, setShowQr] = useState(() => localStorage.getItem('site-show-qr') !== '0')
+  const qrUrl = useSiteQrCode()
   // 词条排列：cols=每行个数（null 表示由 rows 推导），rows=固定行数（null 自动）。
   // 默认规则：Top 9 用 3×3，其余用列表版式（1 列）。
   const [layout, setLayout] = useState<{ cols: number | null; rows: number | null }>(() => (topN === 9 ? { cols: 3, rows: 3 } : { cols: 1, rows: null }))
@@ -726,6 +731,16 @@ export default function TopSection() {
             />
             {isPersonCategory ? '仅显示人物名' : '仅显示电影名'}
           </label>
+          <label className="flex cursor-pointer items-center gap-2 text-sm">
+            <Switch
+              checked={showQr}
+              onCheckedChange={(on) => {
+                setShowQr(on)
+                localStorage.setItem('site-show-qr', on ? '1' : '0')
+              }}
+            />
+            显示网站二维码
+          </label>
         </div>
         {/* 导出清晰度：只影响导出图（1080×ratio），不影响预览 */}
         <div className="flex flex-wrap items-center gap-2 border-t pt-3">
@@ -807,10 +822,17 @@ export default function TopSection() {
       {/* 预览：自适应缩放展示 1080 宽的榜单；缩放只影响这里，导出仍按 1080 原始宽度渲染 */}
       <div ref={previewRef} className="space-y-8 overflow-x-auto rounded-md border bg-[#e5e5dd] p-6">
         <div className="origin-top-left" style={{ transform: `scale(${scale})` }}>
-          <TopPoster showAvatar={userAvatarOn} showDirectorAvatar={directorAvatarOn} showOscar={showOscar} medal={medal} showCitation={showCitation} layout={layout} nameOnly={nameOnly} customTitle={customTitle} customSubtitle={customSubtitle} textGroups={textGroups} directorAvatar={directorAvatarOn ? directorAvatar : ''} />
+          <TopPoster showAvatar={userAvatarOn} showDirectorAvatar={directorAvatarOn} showOscar={showOscar} medal={medal} showCitation={showCitation} layout={layout} nameOnly={nameOnly} showQr={showQr} qrUrl={qrUrl} customTitle={customTitle} customSubtitle={customSubtitle} textGroups={textGroups} directorAvatar={directorAvatarOn ? directorAvatar : ''} />
         </div>
       </div>
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">预览按 {Math.round(scale * 100)}% 自适应缩放显示。当前导出 {ratio}x 清晰度：榜单宽约 {1080 * ratio} px，高度随名次数量变化。</p>
+      {/* 底部导出入口：与顶部导出按钮等价，滚动到预览底部时无需回到设置区 */}
+      <div className="flex justify-center pt-2">
+        <Button size="lg" className="px-10" onClick={exportTop} disabled={exporting}>
+          {exporting ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <Download className="mr-2 h-5 w-5" />}
+          导出榜单
+        </Button>
+      </div>
       <ExportSuccessDialog open={exportSuccessOpen} onOpenChange={setExportSuccessOpen} onUpload={() => setUploadOpen(true)} />
       <UploadPosterDialog
         draft={uploadDraft}

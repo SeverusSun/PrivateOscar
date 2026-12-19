@@ -1,7 +1,7 @@
 import type { AwardDef } from '@/types'
 
 /**
- * 传统奖项（17 项，原「必选奖项」，默认开启、可开关）+ 可选奖项（22 项）；
+ * 传统奖项（18 项，原「必选奖项」，默认开启、可开关）+ 可选奖项（22 项）；
  * 自定义奖项由用户自行添加。评选卡片的默认顺序以本数组为准。
  */
 export const AWARDS: AwardDef[] = [
@@ -11,6 +11,7 @@ export const AWARDS: AwardDef[] = [
   { id: 'favorite', name: '最爱影片', description: '纯私人偏爱，不问理由', required: true, kind: 'movie' },
   { id: 'best-chinese', name: '华语最佳影片', description: '妈妈，华语影坛还有救！', required: true, kind: 'movie' },
   { id: 'best-theatrical', name: '院线最佳影片', description: '21世纪依然走进电影院的理由', required: true, kind: 'movie' },
+  { id: 'best-non-anglophone', name: '国际最佳影片', description: '民族的，也是世界的', required: true, kind: 'movie' },
   { id: 'best-director', name: '最佳导演', description: '膜拜，五体投地', required: true, kind: 'manual' },
   { id: 'favorite-director', name: '最爱导演', description: '导，再拍一百部电影可以吗？！', required: false, kind: 'manual' },
   { id: 'best-screenplay', name: '最佳剧本', description: '电影是光影的文学', required: true, kind: 'movie' },
@@ -44,7 +45,6 @@ export const AWARDS: AwardDef[] = [
   { id: 'most-baffling', name: '最看不懂', description: '李安：我看不懂.jpg', required: false, kind: 'movie' },
   { id: 'most-disappointing', name: '最失望', description: '你对得起我的期待嘛呜呜', required: false, kind: 'movie' },
   { id: 'most-anticipated', name: '最期待', description: '快点上映吧！', required: false, kind: 'movie', pool: 'wish' },
-  { id: 'best-non-anglophone', name: '非英/非华最佳影片', description: '民族的，也是世界的', required: false, kind: 'movie' },
   { id: 'most-hard-to-get', name: '最get不到', description: '众人皆言好，独我难观赏', required: false, kind: 'movie' },
 ]
 

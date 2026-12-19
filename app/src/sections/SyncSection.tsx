@@ -50,26 +50,6 @@ export default function SyncSection() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-primary">
-            <UsersRound className="h-5 w-5" /> 社区账号
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {/* 登录按钮独立一行，居中于标题下方 */}
-          <div className="flex justify-center">
-            <CommunityAccountControls />
-          </div>
-          {/* 三条澄清：小圆点无序列表，浅灰色 */}
-          <div className="space-y-1 text-sm leading-6 text-muted-foreground">
-            <p>· 仅用于「人人奥斯卡」的上传、覆盖、点赞和删除自己的评选。</p>
-            <p>· 社区账号是本网站的独立账号，不是豆瓣登录，也不会获取你的豆瓣密码。绑定豆瓣 UID 只用于确认上传归属和检测重复评选。</p>
-            <p>· 不登录社区账号，不影响豆瓣同步、私人评选和海报导出。</p>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-primary">
             <Clapperboard className="h-5 w-5" /> 同步豆瓣账户
           </CardTitle>
           <CardDescription>
@@ -159,6 +139,26 @@ export default function SyncSection() {
             </Button>
           </CardContent>
         </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-primary">
+            <UsersRound className="h-5 w-5" /> 社区账号
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {/* 登录按钮独立一行，居中于标题下方 */}
+          <div className="flex justify-center">
+            <CommunityAccountControls />
+          </div>
+          {/* 三条澄清：小圆点无序列表，浅灰色 */}
+          <div className="space-y-1 text-sm leading-6 text-muted-foreground">
+            <p>· 仅用于「人人奥斯卡」的上传、覆盖、点赞和删除自己的评选。</p>
+            <p>· 社区账号是本网站的独立账号，不是豆瓣登录，也不会获取你的豆瓣密码。绑定豆瓣 UID 只用于确认上传归属和检测重复评选。</p>
+            <p>· 不登录社区账号，不影响豆瓣同步、私人评选和海报导出。</p>
+          </div>
+        </CardContent>
+      </Card>
     </div>
   )
 }

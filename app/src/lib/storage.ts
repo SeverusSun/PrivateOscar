@@ -22,6 +22,8 @@ export interface AppState {
   enabledOptional: string[]
   /** 传统奖项整体开关：true 表示用户主动关闭（用于区分旧数据默认补开与用户选择） */
   classicOff?: boolean
+  /** 奖项结构迁移版本：低于 1 的旧数据会把「国际最佳影片」作为传统奖项默认补开一次 */
+  awardsVersion?: number
   /** 用户自定义奖项池（默认启用，可开关、可删除，可补充说明） */
   customAwards: { id: string; name: string; enabled?: boolean; description?: string }[]
   /** 内置奖项（必选/可选）的说明覆盖：id → 自定义说明；无覆盖时用默认说明 */
@@ -47,6 +49,7 @@ export const defaultState: AppState = {
   yearMode: 'marked',
   enabledOptional: AWARDS.map((a) => a.id),
   classicOff: false,
+  awardsVersion: 1,
   customAwards: [],
   awardDescOverrides: {},
   awardOrder: [],
@@ -81,7 +84,13 @@ export function loadState(): AppState {
         if (requiredIds.includes(enabledOptional[i])) enabledOptional.splice(i, 1)
       }
     }
-    return { ...defaultState, ...parsed, enabledOptional, classicOff }
+    // 迁移三：「国际最佳影片」由可选奖项改为传统奖项，旧数据默认补开一次；
+    // 之后用户手动关闭不再被强行打开（由 awardsVersion 记录已迁移）。
+    const awardsVersion = parsed.awardsVersion ?? 0
+    if (awardsVersion < 1 && !classicOff && !enabledOptional.includes('best-non-anglophone')) {
+      enabledOptional.push('best-non-anglophone')
+    }
+    return { ...defaultState, ...parsed, enabledOptional, classicOff, awardsVersion: Math.max(awardsVersion, 1) }
   } catch {
     return defaultState
   }
