@@ -47,7 +47,7 @@ npm prune --omit=dev
 
 ## 4. 配置 Nginx 与 HTTPS
 
-参考 `nginx.conf.example`：静态页面继续由 Nginx 托管，`/api/community/` 转发到后端，原有四条豆瓣代理保持不变。单张 JPEG 限制为 25 MB，Nginx 的 multipart 请求体限制设为 27 MB。
+参考 `nginx.conf.example`：静态页面继续由 Nginx 托管，`/api/community/` 转发到后端，原有四条豆瓣代理保持不变。单张 JPEG 限制为 25 MB，Nginx 的 multipart 请求体限制设为 27 MB。转发 `/api/community/` 时请保留 `proxy_set_header X-Forwarded-For`：后端只信任来自 127.0.0.1 的代理头，用真实客户端 IP 做限流，缺少该头会导致所有访客共享同一限流额度。
 
 贴纸墙还需要：
 
@@ -61,14 +61,15 @@ npm prune --omit=dev
 ## 5. 更新顺序
 
 1. 备份数据库和上传目录。
-2. 构建并上传前端（含 `public/ort/`、`public/models/`）、后端和新的 Prisma migration。
-3. 执行 `npx prisma migrate deploy`。
+2. 构建并上传前端（含 `public/ort/`、`public/models/`）、后端（`cd server && npm ci && npm run build` 产出的 `dist/` 需包含 `admin-cli.js`、`admin.js`、`maintenance.js`）和新的 Prisma migration。
+3. 执行 `npx prisma migrate deploy`（升级库会为旧 `SiteEvent` 访客补写 `SiteVisitor`）。
 4. 重启 `privateoscar-api`。
-5. 检查 `/api/community/health`、海报/贴纸上传、点赞、贴纸库与统计页面。
+5. 首次升级后用命令行给已有账号授予管理员：`npm run admin -- promote <username>`。
+6. 检查 `/api/community/health`、海报/贴纸上传、点赞、贴纸库与统计页面。
 
 ## 6. 管理后台与数据维护
 
-- 首个管理员用命令行授予：`cd /opt/privateoscar-api && npm run admin -- promote <username>`；其他命令见 `npm run admin -- help`。
+- 首个管理员用命令行授予：`cd /opt/privateoscar-api && npm run admin -- promote <username>`；其他命令见 `npm run admin -- help`。升级到启用管理员角色的版本后，已有账号默认均为普通用户，需要执行一次 `promote`；本地数据库里的管理员不会随代码上传。`tsx` 已列入生产依赖，执行过 `npm prune --omit=dev` 后命令仍可用。
 - 服务启动时与之后每 6 小时自动清理过期会话与按保留策略聚合清理站点事件明细（默认 90 天）；也可管理员账号在「管理」页手动执行，或运行 `npm run admin -- cleanup --days 90`。
 - 执行维护或删除用户前先备份数据库与 `uploads/`；清理明细不可恢复。
 

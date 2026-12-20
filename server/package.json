@@ -22,12 +22,12 @@
     "bcryptjs": "^3.0.2",
     "fastify": "^5.6.1",
     "sharp": "^0.34.4",
-    "zod": "4.3.5"
+    "zod": "4.3.5",
+    "tsx": "^4.20.6"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",
     "prisma": "6.19.0",
-    "tsx": "^4.20.6",
     "typescript": "~5.9.3",
     "vitest": "^4.0.9"
   }

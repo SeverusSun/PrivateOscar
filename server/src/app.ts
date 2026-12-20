@@ -302,7 +302,7 @@ async function uploadSelection(request: any, reply: FastifyReply) {
 
 export async function buildApp(): Promise<FastifyInstance> {
   await mkdir(config.uploadDir, { recursive: true })
-  const app = fastify({ logger: !config.isTest, bodyLimit: 1024 * 1024 })
+  const app = fastify({ logger: !config.isTest, bodyLimit: 1024 * 1024, trustProxy: '127.0.0.1' })
   await app.register(cookie)
   await app.register(multipart, { limits: { fileSize: 25 * 1024 * 1024, files: 1, fields: 8 } })
   await app.register(rateLimit, { max: config.isTest ? 10_000 : 300, timeWindow: '1 minute' })
