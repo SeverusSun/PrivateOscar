@@ -19,12 +19,23 @@ export function CommunityAuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   async function authenticate(mode: 'login' | 'register', credentials: Credentials) {
-    const result = mode === 'register'
-      ? await communityApi.register({ ...credentials, displayName: credentials.displayName!.trim() })
-      : await communityApi.login(credentials)
+    if (mode === 'register') {
+      const result = await communityApi.register({ ...credentials, displayName: credentials.displayName!.trim() })
+      setUser(result.user)
+      toast.success('注册并登录成功')
+      return { user: result.user, recoveryCode: result.recoveryCode }
+    }
+    const result = await communityApi.login(credentials)
     setUser(result.user)
     setAuthOpen(false)
-    toast.success(mode === 'register' ? '注册并登录成功' : '登录成功')
+    toast.success('登录成功')
+    return { user: result.user }
+  }
+
+  async function regenerateRecovery(password: string) {
+    const result = await communityApi.regenerateRecovery({ password })
+    setUser(result.user)
+    return result.recoveryCode
   }
 
   async function logout() {
@@ -34,7 +45,7 @@ export function CommunityAuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <CommunityAuthContext.Provider value={{ user, loading, authOpen, setAuthOpen, openAuth: () => setAuthOpen(true), authenticate, logout }}>
+    <CommunityAuthContext.Provider value={{ user, loading, authOpen, setAuthOpen, openAuth: () => setAuthOpen(true), authenticate, regenerateRecovery, logout }}>
       {children}
       <AuthDialog />
     </CommunityAuthContext.Provider>

@@ -230,3 +230,114 @@ describe('社区 API', () => {
     expect(stats.json()).toEqual({ visitorCount: 1, exportCounts: { oscar: 1, nominations: 0, top: 0 } })
   })
 })
+
+describe('recovery code', () => {
+  const recoveryPattern = /^([0-9A-Z]{4}-){4}[0-9A-Z]{4}$/
+
+  it('register issues a recovery code; recovery finds the account, resets the password, rotates the code and invalidates sessions', async () => {
+    const registerResponse = await app.inject({
+      method: 'POST', url: '/api/community/auth/register',
+      payload: { username: 'recover_user', password: 'oldpassword1', displayName: '找回测试', doubanUid: '232857659' },
+    })
+    expect(registerResponse.statusCode).toBe(201)
+    const registered = registerResponse.json()
+    expect(registered.recoveryCode).toMatch(recoveryPattern)
+    expect(registered.user.recoveryCodeSet).toBe(true)
+    const cookie = String(registerResponse.headers['set-cookie']).split(';')[0]
+
+    // 输入容错：小写、无分隔符、混淆字符 I/L→1、O→0
+    const messy = registered.recoveryCode.toLowerCase().replace(/-/g, '').replace(/l/g, 'i')
+    const lookup = await app.inject({
+      method: 'POST', url: '/api/community/auth/recovery',
+      payload: { recoveryCode: messy },
+    })
+    expect(lookup.statusCode).toBe(200)
+    expect(lookup.json()).toMatchObject({ username: 'recover_user', displayName: '找回测试', passwordReset: false })
+
+    const wrong = await app.inject({
+      method: 'POST', url: '/api/community/auth/recovery',
+      payload: { recoveryCode: 'AAAA-BBBB-CCCC-DDDD-EEEE' },
+    })
+    expect(wrong.statusCode).toBe(401)
+    expect(wrong.json().error).toBe('恢复码或账号不匹配')
+
+    const reset = await app.inject({
+      method: 'POST', url: '/api/community/auth/recovery',
+      payload: { recoveryCode: registered.recoveryCode, username: 'recover_user', newPassword: 'newpassword1' },
+    })
+    expect(reset.statusCode).toBe(200)
+    expect(reset.json()).toMatchObject({ username: 'recover_user', passwordReset: true })
+    expect(reset.json().recoveryCode).toMatch(recoveryPattern)
+    expect(reset.json().recoveryCode).not.toBe(registered.recoveryCode)
+
+    const me = await app.inject({ method: 'GET', url: '/api/community/auth/me', headers: { cookie } })
+    expect(me.json().user).toBeNull()
+
+    const oldLogin = await app.inject({
+      method: 'POST', url: '/api/community/auth/login',
+      payload: { username: 'recover_user', password: 'oldpassword1' },
+    })
+    expect(oldLogin.statusCode).toBe(401)
+    const newLogin = await app.inject({
+      method: 'POST', url: '/api/community/auth/login',
+      payload: { username: 'recover_user', password: 'newpassword1' },
+    })
+    expect(newLogin.statusCode).toBe(200)
+
+    const oldCode = await app.inject({
+      method: 'POST', url: '/api/community/auth/recovery',
+      payload: { recoveryCode: registered.recoveryCode },
+    })
+    expect(oldCode.statusCode).toBe(401)
+    const newCode = await app.inject({
+      method: 'POST', url: '/api/community/auth/recovery',
+      payload: { recoveryCode: reset.json().recoveryCode },
+    })
+    expect(newCode.statusCode).toBe(200)
+    expect(newCode.json().username).toBe('recover_user')
+  })
+
+  it('regenerating a recovery code requires login and the current password', async () => {
+    const response = await app.inject({
+      method: 'POST', url: '/api/community/auth/register',
+      payload: { username: 'regenerate_user', password: 'password123', displayName: '重置测试', doubanUid: '232857660' },
+    })
+    expect(response.statusCode).toBe(201)
+    const cookie = String(response.headers['set-cookie']).split(';')[0]
+    const originalCode = response.json().recoveryCode
+
+    const anonymous = await app.inject({
+      method: 'POST', url: '/api/community/auth/recovery/regenerate',
+      payload: { password: 'password123' },
+    })
+    expect(anonymous.statusCode).toBe(401)
+
+    const wrongPassword = await app.inject({
+      method: 'POST', url: '/api/community/auth/recovery/regenerate', headers: { cookie },
+      payload: { password: 'wrongpassword1' },
+    })
+    expect(wrongPassword.statusCode).toBe(401)
+    expect(wrongPassword.json().error).toBe('当前密码不正确')
+
+    const regenerated = await app.inject({
+      method: 'POST', url: '/api/community/auth/recovery/regenerate', headers: { cookie },
+      payload: { password: 'password123' },
+    })
+    expect(regenerated.statusCode).toBe(200)
+    expect(regenerated.json().recoveryCode).toMatch(recoveryPattern)
+    expect(regenerated.json().recoveryCode).not.toBe(originalCode)
+    expect(regenerated.json().user.recoveryCodeSet).toBe(true)
+
+    const oldLookup = await app.inject({
+      method: 'POST', url: '/api/community/auth/recovery',
+      payload: { recoveryCode: originalCode },
+    })
+    expect(oldLookup.statusCode).toBe(401)
+    const newLookup = await app.inject({
+      method: 'POST', url: '/api/community/auth/recovery',
+      payload: { recoveryCode: regenerated.json().recoveryCode },
+    })
+    expect(newLookup.statusCode).toBe(200)
+    expect(newLookup.json().username).toBe('regenerate_user')
+  })
+})

@@ -18,7 +18,17 @@ import {
 } from '../../app/src/shared/selection.js'
 import { config } from './config.js'
 import { prisma } from './db.js'
-import { createSession, currentUser, destroySession, requireAuth, serializeUser } from './auth.js'
+import {
+  SESSION_COOKIE,
+  createRecoveryCode,
+  createSession,
+  currentUser,
+  destroySession,
+  normalizeRecoveryCode,
+  recoveryCodeHashMatches,
+  requireAuth,
+  serializeUser,
+} from './auth.js'
 import { registerStickerRoutes } from './stickers.js'
 import { registerCustomLibraryRoutes } from './customLibrary.js'
 import { customNameKey, normalizeCustomName } from '../../app/src/shared/customLibrary.js'
@@ -28,6 +38,14 @@ const credentialsSchema = z.object({
   password: z.string().min(8, '密码至少 8 位').max(72, '密码最多 72 位'),
   displayName: z.string().trim().min(1).max(100).optional(),
   doubanUid: z.string().trim().min(1).max(100).optional(),
+})
+const recoverySchema = z.object({
+  recoveryCode: z.string().trim().min(1, '请输入恢复码').max(100, '恢复码过长'),
+  username: z.string().trim().max(32, '账号过长').optional(),
+  newPassword: z.string().min(8, '密码至少 8 位').max(72, '密码最多 72 位').optional(),
+})
+const regenerateRecoverySchema = z.object({
+  password: z.string().min(1, '请输入当前密码').max(72),
 })
 const eventSchema = z.object({
   eventId: z.string().regex(/^[0-9a-f]{32}$/),
@@ -310,6 +328,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   }, async (request, reply) => {
     const body = parse(credentialsSchema, request.body)
     const passwordHash = await bcrypt.hash(body.password, 12)
+    const recovery = createRecoveryCode()
     try {
       const user = await prisma.user.create({
         data: {
@@ -317,10 +336,11 @@ export async function buildApp(): Promise<FastifyInstance> {
           passwordHash,
           displayName: body.displayName ?? body.username,
           doubanUid: body.doubanUid ?? null,
+          recoveryCodeHash: recovery.hash,
         },
       })
       await createSession(user.id, reply)
-      return reply.code(201).send({ user: serializeUser(user) })
+      return reply.code(201).send({ user: serializeUser(user), recoveryCode: recovery.formatted })
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         return reply.code(409).send({ error: '网站账号或豆瓣 UID 已被绑定' })
@@ -355,6 +375,61 @@ export async function buildApp(): Promise<FastifyInstance> {
   app.get('/api/community/auth/me', async (request) => {
     const user = await currentUser(request)
     return { user: user ? serializeUser(user) : null }
+  })
+
+  // 凭恢复码找回账号（不带 newPassword 只返回用户名）；带 newPassword 则重置密码，
+  // 同时轮换恢复码并注销该账号全部已有会话。
+  app.post('/api/community/auth/recovery', {
+    config: { rateLimit: { max: config.isTest ? 10_000 : 10, timeWindow: '1 minute' } },
+  }, async (request, reply) => {
+    const body = parse(recoverySchema, request.body)
+    const normalized = normalizeRecoveryCode(body.recoveryCode)
+    if (normalized.length !== 20) return reply.code(401).send({ error: '恢复码或账号不匹配' })
+    let user = null
+    if (body.username) {
+      const candidate = await prisma.user.findUnique({ where: { username: body.username } })
+      if (candidate && recoveryCodeHashMatches(candidate.recoveryCodeHash, normalized)) user = candidate
+    } else {
+      const candidates = await prisma.user.findMany({ where: { recoveryCodeHash: { not: null } } })
+      user = candidates.find((candidate) => recoveryCodeHashMatches(candidate.recoveryCodeHash, normalized)) ?? null
+    }
+    if (!user) return reply.code(401).send({ error: '恢复码或账号不匹配' })
+    if (!body.newPassword) {
+      return { username: user.username, displayName: user.displayName, passwordReset: false as const }
+    }
+    const passwordHash = await bcrypt.hash(body.newPassword, 12)
+    const nextRecovery = createRecoveryCode()
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: user.id },
+        data: { passwordHash, recoveryCodeHash: nextRecovery.hash },
+      }),
+      prisma.session.deleteMany({ where: { userId: user.id } }),
+    ])
+    reply.clearCookie(SESSION_COOKIE, { path: '/' })
+    return {
+      username: user.username,
+      displayName: user.displayName,
+      passwordReset: true as const,
+      recoveryCode: nextRecovery.formatted,
+    }
+  })
+
+  app.post('/api/community/auth/recovery/regenerate', {
+    preHandler: requireAuth,
+    config: { rateLimit: { max: config.isTest ? 10_000 : 10, timeWindow: '1 minute' } },
+  }, async (request, reply) => {
+    const body = parse(regenerateRecoverySchema, request.body)
+    const user = request.communityUser!
+    if (!await bcrypt.compare(body.password, user.passwordHash)) {
+      return reply.code(401).send({ error: '当前密码不正确' })
+    }
+    const recovery = createRecoveryCode()
+    const updated = await prisma.user.update({
+      where: { id: user.id },
+      data: { recoveryCodeHash: recovery.hash },
+    })
+    return { user: serializeUser(updated), recoveryCode: recovery.formatted }
   })
 
   app.post('/api/community/selections/precheck', { preHandler: requireAuth }, async (request, reply) => {

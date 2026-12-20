@@ -14,7 +14,10 @@ interface CommunityAuthContextValue {
   authOpen: boolean
   setAuthOpen: (open: boolean) => void
   openAuth: () => void
-  authenticate: (mode: 'login' | 'register', credentials: Credentials) => Promise<void>
+  /** 注册时返回新账号的恢复码；登录时不返回恢复码 */
+  authenticate: (mode: 'login' | 'register', credentials: Credentials) => Promise<{ user: CommunityUser; recoveryCode?: string }>
+  /** 用当前密码重新生成恢复码（旧恢复码立即失效） */
+  regenerateRecovery: (password: string) => Promise<string>
   logout: () => Promise<void>
 }
 

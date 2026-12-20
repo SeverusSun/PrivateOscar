@@ -13,6 +13,7 @@ model User {
   passwordHash String
   displayName  String
   doubanUid    String?     @unique
+  recoveryCodeHash String?
   createdAt    DateTime    @default(now())
   sessions     Session[]
   selections   Selection[]

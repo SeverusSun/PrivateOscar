@@ -5,6 +5,20 @@ export interface CommunityUser {
   username: string
   displayName: string
   doubanUid: string | null
+  recoveryCodeSet: boolean
+}
+
+export interface RecoveryLookup {
+  username: string
+  displayName: string
+  passwordReset: false
+}
+
+export interface RecoveryResetResult {
+  username: string
+  displayName: string
+  passwordReset: true
+  recoveryCode: string
 }
 
 export interface UploadConflict {
@@ -135,8 +149,14 @@ export const communityApi = {
   login: (body: { username: string; password: string; doubanUid?: string }) =>
     request<{ user: CommunityUser }>('/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   register: (body: { username: string; password: string; displayName: string; doubanUid?: string }) =>
-    request<{ user: CommunityUser }>('/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+    request<{ user: CommunityUser; recoveryCode: string }>('/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   logout: () => request<{ ok: true }>('/auth/logout', { method: 'POST' }),
+  recoveryLookup: (body: { recoveryCode: string; username?: string }) =>
+    request<RecoveryLookup>('/auth/recovery', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  recoveryReset: (body: { recoveryCode: string; username: string; newPassword: string }) =>
+    request<RecoveryResetResult>('/auth/recovery', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  regenerateRecovery: (body: { password: string }) =>
+    request<{ user: CommunityUser; recoveryCode: string }>('/auth/recovery/regenerate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   precheck: (selection: SelectionSnapshot, posterType: PosterType) =>
     request<{ conflict: UploadConflict | null }>('/selections/precheck', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ selection, posterType }),
