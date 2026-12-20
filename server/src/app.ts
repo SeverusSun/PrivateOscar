@@ -361,9 +361,17 @@ export async function buildApp(): Promise<FastifyInstance> {
     if (body.doubanUid && user.doubanUid && body.doubanUid !== user.doubanUid) {
       return reply.code(409).send({ error: '该网站账号已绑定另一个豆瓣 UID' })
     }
-    const updated = !user.doubanUid && body.doubanUid
-      ? await prisma.user.update({ where: { id: user.id }, data: { doubanUid: body.doubanUid } })
-      : user
+    let updated = user
+    if (!user.doubanUid && body.doubanUid) {
+      try {
+        updated = await prisma.user.update({ where: { id: user.id }, data: { doubanUid: body.doubanUid } })
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+          return reply.code(409).send({ error: '该豆瓣 UID 已绑定其他网站账号' })
+        }
+        throw error
+      }
+    }
     await createSession(user.id, reply)
     return { user: serializeUser(updated) }
   })
