@@ -5,7 +5,10 @@ const BASE = '/api/douban'
 
 async function fetchJson(path: string): Promise<any> {
   const r = await fetch(BASE + path)
-  if (!r.ok) throw new Error(`豆瓣接口返回 ${r.status}`)
+  if (!r.ok) {
+    if (r.status === 404 && path.startsWith('/user/')) throw new Error('未找到该用户，请检查 ID 是否正确')
+    throw new Error(`豆瓣接口返回 ${r.status}`)
+  }
   return r.json()
 }
 

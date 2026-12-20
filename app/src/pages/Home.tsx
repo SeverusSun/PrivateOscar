@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Clapperboard, Library, Vote, Trophy, ListOrdered, BookOpen, UsersRound, Sticker, ShieldCheck } from 'lucide-react'
+import { Clapperboard, Library, Vote, Trophy, ListOrdered, BookOpen, UsersRound, Sticker, ShieldCheck, Menu, X } from 'lucide-react'
 import SyncSection from '@/sections/SyncSection'
 import LibrarySection from '@/sections/LibrarySection'
 import AwardsSection from '@/sections/AwardsSection'
@@ -28,6 +28,7 @@ type TabId = string
 export default function Home() {
   const { user } = useCommunityAuth()
   const tabs = user?.role === 'admin' ? [...TABS, { id: 'admin', label: '管理', icon: ShieldCheck }] : TABS
+  const [menuOpen, setMenuOpen] = useState(false)
   const [tab, setTab] = useState<TabId>(() => {
     // 支持 ?tab=sticker 这类深链接（贴纸墙调试/分享时省一次点击）。
     const requested = new URLSearchParams(window.location.search).get('tab')
@@ -44,13 +45,13 @@ export default function Home() {
   return (
     <div className="min-h-screen">
       {/* 仿豆瓣顶部导航 */}
-      <header className="sticky top-0 z-10 border-b border-[#0d5c1e] bg-[#007722] text-white shadow-sm">
+      <header className="sticky top-0 z-20 border-b border-[#0d5c1e] bg-[#007722] text-white shadow-sm">
         <div className="mx-auto flex h-14 max-w-6xl items-center gap-2 px-2 sm:gap-6 sm:px-4">
-          <div className="hidden items-center gap-2 text-lg font-bold tracking-wide sm:flex">
-            <Clapperboard className="h-5 w-5" />
+          <div className="flex items-center gap-2 text-base font-bold tracking-wide sm:text-lg">
+            <Clapperboard className="h-5 w-5 shrink-0" />
             私人奥斯卡
           </div>
-          <nav className="flex h-full min-w-0 flex-1 overflow-x-auto" aria-label="主导航">
+          <nav className="hidden h-full min-w-0 flex-1 overflow-x-auto sm:flex" aria-label="主导航">
             {tabs.map((t) => (
               <button
                 key={t.id}
@@ -64,8 +65,49 @@ export default function Home() {
               </button>
             ))}
           </nav>
+          {/* 移动端：站名始终可见，导航收进「菜单」按钮，展开后按两列列全部入口，不再靠横向滚动寻找 */}
+          <button
+            type="button"
+            className="ml-auto flex h-10 shrink-0 items-center gap-1.5 rounded px-3 text-sm font-medium transition hover:bg-[#00661e] sm:hidden"
+            aria-label={menuOpen ? '关闭导航菜单' : '打开导航菜单'}
+            aria-expanded={menuOpen}
+            aria-controls="mobile-nav"
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            菜单
+          </button>
         </div>
+        {menuOpen && (
+          <nav id="mobile-nav" aria-label="移动端导航" className="border-t border-white/15 bg-[#007722] px-3 py-3 sm:hidden">
+            <div className="grid grid-cols-2 gap-1.5">
+              {tabs.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    setTab(t.id)
+                    setMenuOpen(false)
+                  }}
+                  className={`flex items-center gap-2 rounded px-3 py-2.5 text-left text-sm transition ${
+                    tab === t.id ? 'bg-white/15 font-bold' : 'text-white/90 hover:bg-white/10'
+                  }`}
+                >
+                  <t.icon className="h-4 w-4 shrink-0" />
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </nav>
+        )}
       </header>
+      {menuOpen && (
+        <div
+          className="fixed inset-0 z-10 bg-black/30 sm:hidden"
+          aria-hidden="true"
+          onClick={() => setMenuOpen(false)}
+        />
+      )}
 
       <main className="py-8">
         {tab === 'sync' && <SyncSection />}

@@ -5,6 +5,16 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import TextStyleControls, { LocalFontLoaderButton, loadTextGroups, saveTextGroups, DEFAULT_TEXT_GROUPS, groupStyleRules, type PosterTextGroups, type PosterTextStyle } from '@/components/TextStyleControls'
 import { useStore } from '@/store'
 import { proxiedImage } from '@/lib/storage'
@@ -430,7 +440,7 @@ function TopPoster({ showAvatar, showDirectorAvatar, showOscar, medal, showCitat
 /** Top 榜页面：导出设置面板 + 自适应缩放预览。真正参与导出截图的只有 <TopPoster /> 这个 1080px 宽的节点。 */
 export default function TopSection() {
   const store = useStore()
-  const { profile, year, yearMode, career, topN, topCategory, activeAwards } = store
+  const { profile, year, yearMode, career, topN, topCategory, activeAwards, topPicks } = store
   // 人物类类别（类型组里的导演/男演/女演）：Top 榜开关文案与海报主行随之切换成「人物名」。
   const isPersonCategory = topCategory === '导演' || topCategory === '男演' || topCategory === '女演'
   // 导演类别：导演组里的某个导演，或类型组的「导演」榜单（最佳导演）——报头可改为显示导演头像
@@ -469,6 +479,7 @@ export default function TopSection() {
   // 导出与上传：exporting 控制按钮 loading；uploadDraft 是导出成功后带 EXIF UUID 的 JPEG 草稿；
   // 两个弹窗分别对应「上传到人人奥斯卡」与「导出成功（支持作者/分享本站）」，关闭上传会回到导出成功弹窗。
   const [exporting, setExporting] = useState(false)
+  const [pendingTopExport, setPendingTopExport] = useState(false)
   const [uploadDraft, setUploadDraft] = useState<ExportDraft | null>(null)
   const [uploadOpen, setUploadOpen] = useState(false)
   const [exportSuccessOpen, setExportSuccessOpen] = useState(false)
@@ -532,6 +543,19 @@ export default function TopSection() {
    * 导出榜单：DOM → PNG（按 ratio 放大）→ 白底 JPEG（质量 0.92）→ 写入 EXIF 图片 UUID → 触发下载 → 生成上传草稿。
    * 说明：预览层有 CSS 缩放，但 html-to-image 直接按节点原始 1080 宽度渲染，所以导出尺寸只由 ratio 决定。
    */
+  const filledTopCount = Array.from({ length: topN }, (_, index) => topPicks[String(index + 1)]).filter((pick) => !!pick?.movieId).length
+  const missingTopCount = Math.max(0, topN - filledTopCount)
+
+  function requestExportTop() {
+    if (exporting) return
+    // 还有名次待定时先确认，避免把半成品榜单当成成品导出。
+    if (missingTopCount > 0) {
+      setPendingTopExport(true)
+      return
+    }
+    void exportTop()
+  }
+
   async function exportTop() {
     const node = document.getElementById('top-poster')
     if (!node) return
@@ -602,7 +626,7 @@ export default function TopSection() {
         <div>
           <h3 className="font-bold">生成 Top 榜</h3>
           <p className="text-sm text-muted-foreground">
-            {profile ? `${profile.name} · ` : ''}共 {topN} 个名次。请先在「评选」页完成 Top 榜的评选，再导出榜单图片。
+            {profile ? `${profile.name} · ` : ''}共 {topN} 个名次{missingTopCount > 0 ? `，还有 ${missingTopCount} 个待定` : '，已全部评出'}。请先在「评选」页完成 Top 榜的评选，再导出榜单图片。
           </p>
         </div>
         {/* 词条排列：快捷按钮只设 cols、把 rows 置空；两个下拉互斥（选列→rows=null，选行→cols=null），
@@ -816,7 +840,7 @@ export default function TopSection() {
         </div>
         {/* 导出入口：生成 JPEG 并弹出导出成功浮窗（支持作者 / 上传到人人奥斯卡 / 分享本站） */}
         <div className="flex flex-wrap gap-2 border-t pt-3">
-          <Button onClick={exportTop} disabled={exporting}>
+          <Button onClick={requestExportTop} disabled={exporting}>
             {exporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
             导出榜单
           </Button>
@@ -832,11 +856,32 @@ export default function TopSection() {
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">预览按 {Math.round(scale * 100)}% 自适应缩放显示。当前导出 {ratio}x 清晰度：榜单宽约 {1080 * ratio} px，高度随名次数量变化。</p>
       {/* 底部导出入口：与顶部导出按钮等价，滚动到预览底部时无需回到设置区 */}
       <div className="flex justify-center pt-2">
-        <Button size="lg" className="px-10" onClick={exportTop} disabled={exporting}>
+        <Button size="lg" className="px-10" onClick={requestExportTop} disabled={exporting}>
           {exporting ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <Download className="mr-2 h-5 w-5" />}
           导出榜单
         </Button>
       </div>
+      <AlertDialog open={pendingTopExport} onOpenChange={setPendingTopExport}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>还有 {missingTopCount} 个名次待定</AlertDialogTitle>
+            <AlertDialogDescription>
+              当前榜单共 {topN} 个名次，已评选 {filledTopCount} 个；导出的榜单里未评选的名次会显示为「待定」占位。建议先到「评选」页完成 Top 榜评选，再导出正式榜单。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>返回修改</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setPendingTopExport(false)
+                void exportTop()
+              }}
+            >
+              仍然导出
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <ExportSuccessDialog open={exportSuccessOpen} onOpenChange={setExportSuccessOpen} onUpload={() => setUploadOpen(true)} />
       <UploadPosterDialog
         draft={uploadDraft}

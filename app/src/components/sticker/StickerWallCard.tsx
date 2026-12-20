@@ -89,8 +89,28 @@ export default function StickerWallCard({ workbench }: { workbench: StickerWorkb
   const transformRef = useRef<TransformState | null>(null)
   const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const duplicateTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // 本地贴纸用 blob URL 放进图层；记录这些 URL，移除图层或卸载时释放。
+  const localUrls = useRef<Set<string>>(new Set())
 
   const selected = doc.layers.find((layer) => layer.id === selectedId) ?? null
+
+  const revokeLocalUrl = (url: string) => {
+    if (!localUrls.current.has(url)) return
+    URL.revokeObjectURL(url)
+    localUrls.current.delete(url)
+  }
+  const revokeAllLocalUrls = () => {
+    for (const url of localUrls.current) URL.revokeObjectURL(url)
+    localUrls.current.clear()
+  }
+
+  useEffect(() => {
+    const urls = localUrls.current
+    return () => {
+      for (const url of urls) URL.revokeObjectURL(url)
+      urls.clear()
+    }
+  }, [])
 
   useEffect(() => {
     saveWall(doc)
@@ -155,16 +175,24 @@ export default function StickerWallCard({ workbench }: { workbench: StickerWorkb
     duplicateTimer.current = setTimeout(() => setPendingDuplicate(null), DUPLICATE_TIMEOUT)
   }
 
-  const addSticker = async (options: { pictureId: string; imageUrl: string; aspect: number; local?: boolean }) => {
+  const addSticker = async (options: { pictureId: string; imageUrl?: string; blob?: Blob; aspect: number; local?: boolean }) => {
     if (doc.layers.some((layer) => layer.pictureId === options.pictureId) && pendingDuplicate !== options.pictureId) {
       flashDuplicate(options.pictureId)
       toast.warning('该贴纸已经在画布上了，再次点击会再贴一张')
       return
     }
     setPendingDuplicate(null)
+    // 本地刚生成的贴纸是透明 PNG：用贴纸自身的 blob 生成 URL，而不是原截图的 previewUrl。
+    const blobUrl = !options.imageUrl && options.blob ? URL.createObjectURL(options.blob) : null
+    const imageUrl = options.imageUrl ?? blobUrl
+    if (!imageUrl) {
+      toast.error('贴纸载入失败，请重试')
+      return
+    }
+    if (blobUrl) localUrls.current.add(blobUrl)
     const layer = newLayer({
       pictureId: options.pictureId,
-      imageUrl: options.imageUrl,
+      imageUrl,
       aspect: options.aspect,
       canvasWidth: doc.width,
       canvasHeight: doc.height,
@@ -173,13 +201,14 @@ export default function StickerWallCard({ workbench }: { workbench: StickerWorkb
     })
     try {
       if (!images.has(options.pictureId)) {
-        const image = await loadImage(options.imageUrl)
+        const image = await loadImage(imageUrl)
         setImages((previous) => new Map(previous).set(options.pictureId, image))
       }
       setDoc((previous) => ({ ...previous, layers: [...previous.layers, layer] }))
       setSelectedId(layer.id)
       setPanel('placed')
     } catch {
+      if (blobUrl) revokeLocalUrl(blobUrl)
       toast.error('贴纸载入失败，请重试')
     }
   }
@@ -192,6 +221,8 @@ export default function StickerWallCard({ workbench }: { workbench: StickerWorkb
   }
 
   const removeLayer = (id: string) => {
+    const target = doc.layers.find((layer) => layer.id === id)
+    if (target?.local) revokeLocalUrl(target.imageUrl)
     setDoc((previous) => ({ ...previous, layers: previous.layers.filter((layer) => layer.id !== id) }))
     setSelectedId((current) => (current === id ? null : current))
   }
@@ -326,6 +357,7 @@ export default function StickerWallCard({ workbench }: { workbench: StickerWorkb
     requestCanvasChange(
       `preset:${preset}`,
       () => {
+        revokeAllLocalUrls()
         setDoc((previous) => ({ ...previous, preset, width: options[0].width, height: options[0].height, layers: [] }))
         setSelectedId(null)
         toast.success('已更改画布比例，画布上的贴纸已清空')
@@ -340,6 +372,7 @@ export default function StickerWallCard({ workbench }: { workbench: StickerWorkb
     requestCanvasChange(
       `size:${value}`,
       () => {
+        revokeAllLocalUrls()
         setDoc((previous) => ({ ...previous, width, height, layers: [] }))
         setSelectedId(null)
         toast.success('已更改画布大小，画布上的贴纸已清空')
@@ -456,6 +489,7 @@ export default function StickerWallCard({ workbench }: { workbench: StickerWorkb
         </div>
         <div className="ml-auto flex items-center gap-2">
           <Button type="button" size="sm" variant="outline" onClick={() => {
+            revokeAllLocalUrls()
             setDoc(defaultWall())
             setSelectedId(null)
             toast.success('已清空画布上的贴纸')
@@ -779,8 +813,8 @@ export default function StickerWallCard({ workbench }: { workbench: StickerWorkb
                             onClick={() =>
                               void addSticker({
                                 pictureId: `local-${shot.id}`,
-                                imageUrl: shot.previewUrl,
-                                aspect: shot.width / shot.height,
+                                blob: shot.sticker!.blob,
+                                aspect: shot.sticker!.width / shot.sticker!.height,
                                 local: true,
                               })
                             }

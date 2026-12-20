@@ -5,6 +5,16 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import TextStyleControls, { LocalFontLoaderButton, loadTextGroups, saveTextGroups, DEFAULT_TEXT_GROUPS, groupStyleRules, type PosterTextGroups, type PosterTextStyle } from '@/components/TextStyleControls'
 import { useStore } from '@/store'
 import { proxiedImage } from '@/lib/storage'
@@ -350,6 +360,7 @@ export default function PosterSection() {
   const [uploadDraft, setUploadDraft] = useState<ExportDraft | null>(null)
   const [uploadOpen, setUploadOpen] = useState(false)
   const [exportSuccessOpen, setExportSuccessOpen] = useState(false)
+  const [pendingExport, setPendingExport] = useState<{ nodeId: string; filename: string } | null>(null)
   const [cols, setCols] = useState<2 | 4 | 6>(4)
   const [ratio, setRatio] = useState<1 | 2 | 3>(2)
   const [preview, setPreview] = useState<'grand' | 'list'>('grand')
@@ -451,13 +462,24 @@ export default function PosterSection() {
   }
 
   function exportCurrent() {
-    if (preview === 'grand') {
-      return exportPoster('grand-poster', career ? '光影生涯奥斯卡海报.jpg' : `${year}${yearMode === 'release' ? '上映' : ''}私人奥斯卡海报.jpg`)
+    const nodeId = preview === 'grand' ? 'grand-poster' : 'list-poster'
+    const filename =
+      preview === 'grand'
+        ? (career ? '光影生涯奥斯卡海报.jpg' : `${year}${yearMode === 'release' ? '上映' : ''}私人奥斯卡海报.jpg`)
+        : (career ? '光影生涯奥斯卡完整名单.jpg' : `${year}${yearMode === 'release' ? '上映' : ''}私人奥斯卡完整名单.jpg`)
+    // 还有奖项未评出时先确认，避免把半成品占位海报当成成品导出。
+    if (missingAwardCount > 0) {
+      setPendingExport({ nodeId, filename })
+      return
     }
-    return exportPoster('list-poster', career ? '光影生涯奥斯卡完整名单.jpg' : `${year}${yearMode === 'release' ? '上映' : ''}私人奥斯卡完整名单.jpg`)
+    return exportPoster(nodeId, filename)
   }
 
   const awardedCount = activeAwards.length
+  const missingAwardCount = activeAwards.filter((award) => {
+    const r = getResult(award.id)
+    return !r.winner || r.winner.movieId === TBD_ID || r.winnerTbd
+  }).length
   const yearLabel = career ? '光影生涯' : yearMode === 'release' ? `${year}上映` : `${year} 年度`
   const defaultGrandTitle = career
     ? `${profile?.name ? profile.name + ' ' : ''}光影生涯奥斯卡`
@@ -485,7 +507,7 @@ export default function PosterSection() {
         <div>
           <h3 className="font-bold">生成 {yearLabel}海报</h3>
           <p className="text-sm text-muted-foreground">
-            {profile ? `${profile.name} · ` : ''}共 {awardedCount} 个奖项。请先完成「评选」页的奖项设置，再导出海报。
+            {profile ? `${profile.name} · ` : ''}共 {awardedCount} 个奖项{missingAwardCount > 0 ? `，还有 ${missingAwardCount} 个未评出` : '，已全部评出'}。请先完成「评选」页的奖项设置，再导出海报。
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 border-t pt-3">
@@ -736,6 +758,31 @@ export default function PosterSection() {
           {preview === 'grand' ? '导出海报' : '导出完整名单'}
         </Button>
       </div>
+      <AlertDialog open={!!pendingExport} onOpenChange={(open) => { if (!open) setPendingExport(null) }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>还有 {missingAwardCount} 个奖项未评出</AlertDialogTitle>
+            <AlertDialogDescription>
+              {preview === 'grand'
+                ? `共 ${awardedCount} 个奖项，还有 ${missingAwardCount} 个奖项没有最终获奖结果，导出的海报里它们会显示「未评出」占位卡片。`
+                : `共 ${awardedCount} 个奖项，还有 ${missingAwardCount} 个奖项没有最终获奖结果，导出的完整名单里它们会留空。`}
+              建议先到「评选」页完成全部奖项，再导出正式海报。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>返回修改</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const target = pendingExport
+                setPendingExport(null)
+                if (target) void exportPoster(target.nodeId, target.filename)
+              }}
+            >
+              仍然导出
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <ExportSuccessDialog open={exportSuccessOpen} onOpenChange={setExportSuccessOpen} onUpload={() => setUploadOpen(true)} />
       <UploadPosterDialog
         draft={uploadDraft}
