@@ -14,6 +14,7 @@ model User {
   displayName  String
   doubanUid    String?     @unique
   recoveryCodeHash String?
+  role         String      @default("user")
   createdAt    DateTime    @default(now())
   sessions     Session[]
   selections   Selection[]
@@ -124,6 +125,23 @@ model SiteEvent {
 
   @@index([eventType, posterType])
   @@index([eventType, visitorId])
+  @@index([createdAt])
+}
+
+// 已聚合的站点事件（按天汇总），用于明细超过保留期后被压缩的历史数据。
+model SiteEventAggregate {
+  date       String
+  eventType  String
+  posterType String @default("")
+  count      Int    @default(0)
+
+  @@id([date, eventType, posterType])
+}
+
+// 去重访客集合，与事件明细生命周期解耦：明细可被清理，累计访客数不会回退。
+model SiteVisitor {
+  visitorId   String   @id
+  firstSeenAt DateTime @default(now())
 }
 
 model Sticker {

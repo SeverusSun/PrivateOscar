@@ -6,6 +6,86 @@ export interface CommunityUser {
   displayName: string
   doubanUid: string | null
   recoveryCodeSet: boolean
+  role: 'user' | 'admin'
+}
+
+
+export interface AdminOverview {
+  users: number
+  admins: number
+  sessions: number
+  activeSessions: number
+  selections: number
+  posters: number
+  likes: number
+  stickers: number
+  stickerWalls: number
+  customLibraryItems: number
+  siteEvents: number
+  visitors: number
+  aggregatesCount: number
+  exportCounts: Record<PosterType, number>
+  eventRetentionDays: number
+}
+
+export interface AdminUser {
+  id: string
+  username: string
+  displayName: string
+  doubanUid: string | null
+  role: 'user' | 'admin'
+  createdAt: string
+  counts: { selections: number; stickers: number; stickerWalls: number; sessions: number }
+}
+
+export interface AdminPoster {
+  pictureId: string
+  posterType: PosterType
+  imageUrl: string
+  thumbnailUrl: string
+  width: number
+  height: number
+  likeCount: number
+  uploadedAt: string
+  ownerName: string
+  ownerUsername: string
+  selectionId: string
+  mode: 'oscars' | 'top'
+  topCategoryName: string | null
+  scopeType: string
+  scopeYear: number | null
+}
+
+export interface AdminSticker {
+  pictureId: string
+  imageUrl: string
+  thumbnailUrl: string
+  movieTitle: string | null
+  tags: string[]
+  likeCount: number
+  useCount: number
+  createdAt: string
+  ownerName: string
+  ownerUsername: string
+}
+
+export interface AdminWall {
+  pictureId: string
+  imageUrl: string
+  thumbnailUrl: string
+  stickerCount: number
+  likeCount: number
+  createdAt: string
+  ownerName: string
+  ownerUsername: string
+}
+
+export interface AdminMaintenanceResult {
+  sessionsPruned: number
+  aggregated: number
+  pruned: number
+  cutoff: string
+  retentionDays: number
 }
 
 export interface RecoveryLookup {
@@ -238,6 +318,39 @@ export const communityApi = {
   likeWall: (pictureId: string, liked: boolean) =>
     request<{ liked: boolean; likeCount: number }>(`/sticker-walls/${pictureId}/like`, { method: liked ? 'DELETE' : 'POST' }),
   deleteWall: (pictureId: string) => request<{ ok: true }>(`/sticker-walls/${pictureId}`, { method: 'DELETE' }),
+  adminOverview: () => request<AdminOverview>('/admin/overview'),
+  adminUsers: (query: { q?: string; page?: number; pageSize?: number } = {}) => {
+    const params = new URLSearchParams()
+    for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== '') params.set(key, String(value))
+    return request<{ total: number; page: number; pageSize: number; items: AdminUser[] }>(`/admin/users?${params}`)
+  },
+  adminSetRole: (id: string, role: 'admin' | 'user') =>
+    request<{ id: string; username: string; role: string }>(`/admin/users/${id}/role`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role }),
+    }),
+  adminDeleteUser: (id: string) => request<{ ok: true }>(`/admin/users/${id}`, { method: 'DELETE' }),
+  adminPosters: (query: { page?: number; pageSize?: number } = {}) => {
+    const params = new URLSearchParams()
+    for (const [key, value] of Object.entries(query)) if (value !== undefined) params.set(key, String(value))
+    return request<{ total: number; page: number; pageSize: number; items: AdminPoster[] }>(`/admin/posters?${params}`)
+  },
+  adminDeletePoster: (pictureId: string) => request<{ ok: true }>(`/admin/posters/${pictureId}`, { method: 'DELETE' }),
+  adminStickers: (query: { page?: number; pageSize?: number } = {}) => {
+    const params = new URLSearchParams()
+    for (const [key, value] of Object.entries(query)) if (value !== undefined) params.set(key, String(value))
+    return request<{ total: number; page: number; pageSize: number; items: AdminSticker[] }>(`/admin/stickers?${params}`)
+  },
+  adminDeleteSticker: (pictureId: string) => request<{ ok: true }>(`/admin/stickers/${pictureId}`, { method: 'DELETE' }),
+  adminWalls: (query: { page?: number; pageSize?: number } = {}) => {
+    const params = new URLSearchParams()
+    for (const [key, value] of Object.entries(query)) if (value !== undefined) params.set(key, String(value))
+    return request<{ total: number; page: number; pageSize: number; items: AdminWall[] }>(`/admin/walls?${params}`)
+  },
+  adminDeleteWall: (pictureId: string) => request<{ ok: true }>(`/admin/walls/${pictureId}`, { method: 'DELETE' }),
+  adminRunMaintenance: (body: { retentionDays?: number } = {}) =>
+    request<AdminMaintenanceResult>('/admin/maintenance', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }),
 }
 
 export function dataUrlToBlob(dataUrl: string): Blob {

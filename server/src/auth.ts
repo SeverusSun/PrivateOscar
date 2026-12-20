@@ -18,6 +18,7 @@ export function serializeUser(user: User) {
     displayName: user.displayName,
     doubanUid: user.doubanUid,
     recoveryCodeSet: Boolean(user.recoveryCodeHash),
+    role: user.role,
   }
 }
 
@@ -92,6 +93,14 @@ export async function requireAuth(request: FastifyRequest, reply: FastifyReply):
     return
   }
   request.communityUser = user
+}
+
+export async function requireAdmin(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+  await requireAuth(request, reply)
+  if (reply.sent) return
+  if (request.communityUser?.role !== 'admin') {
+    await reply.code(403).send({ error: '需要管理员权限' })
+  }
 }
 
 export async function destroySession(request: FastifyRequest, reply: FastifyReply): Promise<void> {

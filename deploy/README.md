@@ -51,6 +51,7 @@ npm prune --omit=dev
 
 贴纸墙还需要：
 
+- 更新后需执行 `npx prisma migrate deploy`（本次新增管理员角色、恢复码、站点事件聚合与访客去重表结构）。
 - 确认 `.wasm` 返回 `Content-Type: application/wasm`（新版 Nginx 的 mime.types 已包含；旧版需在 `http` 或 `server` 块显式声明 `types { application/wasm wasm; }`）。
 - 不要为 `/ort/` 或全站开启 `Cross-Origin-Opener-Policy` / `Cross-Origin-Embedder-Policy`。单线程 WASM 是默认路径，强制隔离头会牵动第三方豆瓣图片的 CORP，且多线程实测不可用。
 - 贴纸 PNG 单张上限 8 MB、贴纸画 JPEG 上限 12 MB；如需调整，同步修改 `app/src/shared/sticker.ts` 与 `server/src/stickers.ts` 中的限制。
@@ -65,6 +66,12 @@ npm prune --omit=dev
 4. 重启 `privateoscar-api`。
 5. 检查 `/api/community/health`、海报/贴纸上传、点赞、贴纸库与统计页面。
 
-## 6. 备份
+## 6. 管理后台与数据维护
+
+- 首个管理员用命令行授予：`cd /opt/privateoscar-api && npm run admin -- promote <username>`；其他命令见 `npm run admin -- help`。
+- 服务启动时与之后每 6 小时自动清理过期会话与按保留策略聚合清理站点事件明细（默认 90 天）；也可管理员账号在「管理」页手动执行，或运行 `npm run admin -- cleanup --days 90`。
+- 执行维护或删除用户前先备份数据库与 `uploads/`；清理明细不可恢复。
+
+## 7. 备份
 
 不要直接复制正在写入的 SQLite 主文件。使用 SQLite 的在线备份命令生成一致性快照，再备份快照与整个 `uploads/` 目录。建议每天至少一次，并将副本保存到对象存储或另一台机器。

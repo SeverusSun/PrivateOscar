@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Clapperboard, Library, Vote, Trophy, ListOrdered, BookOpen, UsersRound, Sticker } from 'lucide-react'
+import { Clapperboard, Library, Vote, Trophy, ListOrdered, BookOpen, UsersRound, Sticker, ShieldCheck } from 'lucide-react'
 import SyncSection from '@/sections/SyncSection'
 import LibrarySection from '@/sections/LibrarySection'
 import AwardsSection from '@/sections/AwardsSection'
@@ -8,6 +8,8 @@ import TopSection from '@/sections/TopSection'
 import CommunitySection from '@/sections/CommunitySection'
 import StickerWallSection from '@/sections/StickerWallSection'
 import AboutSection from '@/sections/AboutSection'
+import AdminSection from '@/sections/AdminSection'
+import { useCommunityAuth } from '@/lib/communityAuthContext'
 import BackToTop from '@/components/BackToTop'
 
 const TABS: { id: string; label: string; icon: typeof Clapperboard }[] = [
@@ -24,10 +26,12 @@ const TABS: { id: string; label: string; icon: typeof Clapperboard }[] = [
 type TabId = string
 
 export default function Home() {
+  const { user } = useCommunityAuth()
+  const tabs = user?.role === 'admin' ? [...TABS, { id: 'admin', label: '管理', icon: ShieldCheck }] : TABS
   const [tab, setTab] = useState<TabId>(() => {
     // 支持 ?tab=sticker 这类深链接（贴纸墙调试/分享时省一次点击）。
     const requested = new URLSearchParams(window.location.search).get('tab')
-    return requested && TABS.some((item) => item.id === requested) ? requested : 'sync'
+    return requested && (requested === 'admin' || TABS.some((item) => item.id === requested)) ? requested : 'sync'
   })
 
   // 评选页「评选好啦」等界面通过自定义事件跳转导航（无需把 tab 状态提升进全局仓库）
@@ -47,7 +51,7 @@ export default function Home() {
             私人奥斯卡
           </div>
           <nav className="flex h-full min-w-0 flex-1 overflow-x-auto" aria-label="主导航">
-            {TABS.map((t) => (
+            {tabs.map((t) => (
               <button
                 key={t.id}
                 onClick={() => setTab(t.id)}
@@ -72,6 +76,7 @@ export default function Home() {
         {tab === 'sticker' && <StickerWallSection />}
         {tab === 'community' && <CommunitySection />}
         {tab === 'about' && <AboutSection />}
+        {tab === 'admin' && <AdminSection />}
       </main>
 
       {/* 影库 / 评选 / 奥斯卡 / Top榜页显示可拖动回顶按钮 */}

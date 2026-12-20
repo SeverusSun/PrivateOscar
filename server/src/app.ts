@@ -31,6 +31,7 @@ import {
 } from './auth.js'
 import { registerStickerRoutes } from './stickers.js'
 import { registerCustomLibraryRoutes } from './customLibrary.js'
+import { registerAdminRoutes } from './admin.js'
 import { customNameKey, normalizeCustomName } from '../../app/src/shared/customLibrary.js'
 
 const credentialsSchema = z.object({
@@ -592,6 +593,13 @@ export async function buildApp(): Promise<FastifyInstance> {
     const event = parse(eventSchema, request.body)
     if (event.eventType === 'visit' && !event.visitorId) return reply.code(400).send({ error: '访问事件缺少访客标识' })
     if (event.eventType === 'export' && !event.posterType) return reply.code(400).send({ error: '导出事件缺少图片类型' })
+    if (event.eventType === 'visit' && event.visitorId) {
+      await prisma.siteVisitor.upsert({
+        where: { visitorId: event.visitorId },
+        create: { visitorId: event.visitorId },
+        update: {},
+      })
+    }
     try {
       await prisma.siteEvent.create({ data: event })
     } catch (error) {
@@ -601,18 +609,27 @@ export async function buildApp(): Promise<FastifyInstance> {
   })
 
   app.get('/api/community/stats/site', async () => {
-    const visitors = await prisma.$queryRaw<{ count: number | bigint }[]>`
+    const storedVisitors = await prisma.siteVisitor.count()
+    const visitors = storedVisitors > 0 ? { count: storedVisitors } : (await prisma.$queryRaw<{ count: number | bigint }[]>`
       SELECT COUNT(DISTINCT visitorId) AS count FROM SiteEvent WHERE eventType = 'visit' AND visitorId IS NOT NULL
-    `
+    `)[0]
     const exports = await prisma.$queryRaw<{ posterType: string; count: number | bigint }[]>`
       SELECT posterType, COUNT(*) AS count FROM SiteEvent WHERE eventType = 'export' AND posterType IS NOT NULL GROUP BY posterType
     `
-    const counts = Object.fromEntries(exports.map((row) => [row.posterType, Number(row.count)]))
+    const aggregated = await prisma.$queryRaw<{ posterType: string; count: number | bigint }[]>`
+      SELECT posterType, SUM(count) AS count FROM SiteEventAggregate WHERE eventType = 'export' AND posterType <> '' GROUP BY posterType
+    `
+    const counts: Record<string, number> = {}
+    for (const row of [...exports, ...aggregated]) {
+      counts[row.posterType] = (counts[row.posterType] ?? 0) + Number(row.count)
+    }
     return {
-      visitorCount: Number(visitors[0]?.count ?? 0),
+      visitorCount: Number(visitors?.count ?? 0),
       exportCounts: { oscar: counts.oscar ?? 0, nominations: counts.nominations ?? 0, top: counts.top ?? 0 },
     }
   })
+
+  registerAdminRoutes(app)
 
   return app
 }
