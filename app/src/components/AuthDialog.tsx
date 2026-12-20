@@ -1,37 +1,16 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Check, Copy, KeyRound, Loader2 } from 'lucide-react'
-import { toast } from 'sonner'
+import { Check, KeyRound, Loader2 } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import RecoveryCodeCard from '@/components/RecoveryCodeCard'
 import { communityApi } from '@/lib/communityApi'
 import { useCommunityAuth } from '@/lib/communityAuthContext'
 import { useStore } from '@/store'
 
 type Mode = 'login' | 'register' | 'recover'
 type RecoverStep = 'input' | 'found' | 'done'
-
-function RecoveryCodeCard({ code, hint }: { code: string; hint: string }) {
-  return (
-    <div className="space-y-2">
-      <div className="flex items-center gap-2 rounded-lg border bg-muted/50 p-3">
-        <code className="flex-1 select-all break-all font-mono text-base font-semibold tracking-wide">{code}</code>
-        <Button
-          type="button" variant="outline" size="icon" aria-label="复制恢复码"
-          onClick={() => {
-            navigator.clipboard.writeText(code)
-              .then(() => toast.success('已复制恢复码'))
-              .catch(() => toast.error('复制失败，请手动选中复制'))
-          }}
-        >
-          <Copy className="h-4 w-4" />
-        </Button>
-      </div>
-      <p className="text-xs leading-relaxed text-muted-foreground">{hint}</p>
-    </div>
-  )
-}
 
 export default function AuthDialog() {
   const { authOpen, setAuthOpen, authenticate } = useCommunityAuth()
@@ -40,6 +19,7 @@ export default function AuthDialog() {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [displayName, setDisplayName] = useState('')
+  const [registerDoubanUid, setRegisterDoubanUid] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [issuedCode, setIssuedCode] = useState('')
@@ -55,6 +35,7 @@ export default function AuthDialog() {
     if (authOpen) return
     setMode('login')
     setPassword('')
+    setRegisterDoubanUid('')
     setError('')
     setIssuedCode('')
     setRecoveryStep('input')
@@ -66,7 +47,12 @@ export default function AuthDialog() {
     setConfirmPassword('')
   }, [authOpen])
 
+  useEffect(() => {
+    if (authOpen && mode === 'register' && !issuedCode) setRegisterDoubanUid(profile?.uid ?? '')
+  }, [authOpen, mode, profile?.uid, issuedCode])
+
   function switchMode(next: Mode) {
+    if (next === 'register') setRegisterDoubanUid(profile?.uid ?? '')
     setMode(next)
     setError('')
     setIssuedCode('')
@@ -80,7 +66,7 @@ export default function AuthDialog() {
       const result = await authenticate(mode as 'login' | 'register', {
         username: username.trim(), password,
         displayName: displayName.trim() || profile?.name || username.trim(),
-        doubanUid: profile?.uid,
+        doubanUid: mode === 'register' ? (registerDoubanUid.trim() || undefined) : profile?.uid,
       })
       setPassword('')
       if (mode === 'register' && result.recoveryCode) setIssuedCode(result.recoveryCode)
@@ -139,15 +125,15 @@ export default function AuthDialog() {
     : mode === 'register' ? (issuedCode ? '注册成功' : '注册社区账号')
       : recoveryStep === 'done' ? '密码已重置' : recoveryStep === 'found' ? '设置新密码' : '找回账号'
 
-  const description = mode === 'login' ? `上传、覆盖和点赞以网站账号为准。${profile ? `当前同步 UID 将绑定为 ${profile.uid}。` : '注册时可暂不绑定豆瓣 UID。'}`
-    : mode === 'register' ? `注册成功后会生成一次性可用的恢复码，请妥善保存；忘记密码时凭恢复码可找回账号。${profile ? `当前同步 UID 将绑定为 ${profile.uid}。` : ''}`
+  const description = mode === 'login' ? `上传、覆盖和点赞以网站账号为准。${profile ? `若该账号尚未绑定豆瓣 UID，将绑定为当前同步 UID ${profile.uid}。` : '该账号需要绑定豆瓣 UID 后才能上传当前同步档案对应的内容。'}`
+    : mode === 'register' ? `注册成功后会生成一次性展示的恢复码，请务必保存；忘记密码或账号时凭恢复码可找回。绑定豆瓣账户用于确认上传归属和检测重复评选，同一个豆瓣账户可以绑定多个社区账号。${profile ? `已将当前同步的豆瓣 UID（${profile.uid}）填入输入框，可修改。` : '当前未同步豆瓣档案，请在输入框中手动填写豆瓣 UID。'}`
       : recoveryStep === 'done' ? '请用新密码重新登录，旧密码和旧恢复码均已失效。'
         : recoveryStep === 'found' ? `已找到账号「${foundDisplayName}」（${foundUsername}）。`
           : '输入注册时生成的恢复码即可找回账号并重设密码，无需邮箱。'
 
   return (
     <Dialog open={authOpen} onOpenChange={(open) => !busy && setAuthOpen(open)}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
@@ -157,9 +143,9 @@ export default function AuthDialog() {
           <div className="space-y-4">
             <RecoveryCodeCard
               code={issuedCode}
-              hint="恢复码只显示这一次，网站无法再次查看。请立即抄写或复制保存；如果遗失，可登录后在账号设置中重置。"
+              extra="注册成功。恢复码只显示这一次，网站之后无法再次查看，请立即保存。"
             />
-            <Button type="button" className="w-full" onClick={() => setAuthOpen(false)}>
+            <Button type="button" variant="destructive" className="w-full" onClick={() => setAuthOpen(false)}>
               <Check className="mr-2 h-4 w-4" />我已保存，开始使用
             </Button>
           </div>
@@ -169,7 +155,7 @@ export default function AuthDialog() {
           <div className="space-y-4">
             <RecoveryCodeCard
               code={issuedCode}
-              hint="密码重置后恢复码已更换，旧恢复码与旧登录会话均已失效。请保存新的恢复码。"
+              extra="密码重置后恢复码已更换，旧恢复码与旧登录会话均已失效。请保存新的恢复码。"
             />
             <Button type="button" className="w-full" onClick={() => { switchMode('login'); setRecoveryStep('input') }}>
               使用新密码登录
@@ -243,11 +229,19 @@ export default function AuthDialog() {
                 placeholder="至少 8 位" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required minLength={8} maxLength={72} />
             </div>
             {mode === 'register' && (
-              <div className="space-y-2">
-                <Label htmlFor="community-display-name">公开显示名称</Label>
-                <Input id="community-display-name" value={displayName} onChange={(event) => setDisplayName(event.target.value)}
-                  placeholder={profile?.name ?? '用于人人奥斯卡展示'} required maxLength={100} />
-              </div>
+              <>
+                <div className="space-y-2">
+                  <Label htmlFor="community-display-name">公开显示名称</Label>
+                  <Input id="community-display-name" value={displayName} onChange={(event) => setDisplayName(event.target.value)}
+                    placeholder={profile?.name ?? '用于人人奥斯卡展示'} required maxLength={100} />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="community-douban-uid">绑定豆瓣账户</Label>
+                  <Input id="community-douban-uid" value={registerDoubanUid} onChange={(event) => setRegisterDoubanUid(event.target.value)}
+                    placeholder="豆瓣 UID（豆瓣个人主页地址中的数字）" autoComplete="off" required maxLength={100} />
+                  <p className="text-xs leading-relaxed text-muted-foreground">用于确认上传归属和检测重复评选；已同步豆瓣档案时自动填入，可修改。未同步时请手动输入。</p>
+                </div>
+              </>
             )}
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
             <Button type="submit" className="w-full" disabled={busy}>

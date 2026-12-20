@@ -12,7 +12,7 @@ model User {
   username     String      @unique
   passwordHash String
   displayName  String
-  doubanUid    String?     @unique
+  doubanUid    String?
   recoveryCodeHash String?
   role         String      @default("user")
   createdAt    DateTime    @default(now())

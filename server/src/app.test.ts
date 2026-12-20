@@ -341,3 +341,41 @@ describe('recovery code', () => {
     expect(newLookup.json().username).toBe('regenerate_user')
   })
 })
+
+describe('douban UID binding', () => {
+  it('allows multiple community accounts to bind the same Douban UID and auto-binds on login', async () => {
+    const uid = 'shared-douban-uid'
+    const first = await app.inject({
+      method: 'POST', url: '/api/community/auth/register',
+      payload: { username: 'shared_a', password: 'password123', displayName: '甲', doubanUid: uid },
+    })
+    expect(first.statusCode).toBe(201)
+    expect(first.json().user.doubanUid).toBe(uid)
+
+    const second = await app.inject({
+      method: 'POST', url: '/api/community/auth/register',
+      payload: { username: 'shared_b', password: 'password123', displayName: '乙', doubanUid: uid },
+    })
+    expect(second.statusCode).toBe(201)
+    expect(second.json().user.doubanUid).toBe(uid)
+
+    const third = await app.inject({
+      method: 'POST', url: '/api/community/auth/register',
+      payload: { username: 'shared_c', password: 'password123', displayName: '丙' },
+    })
+    expect(third.statusCode).toBe(201)
+    const login = await app.inject({
+      method: 'POST', url: '/api/community/auth/login',
+      payload: { username: 'shared_c', password: 'password123', doubanUid: uid },
+    })
+    expect(login.statusCode).toBe(200)
+    expect(login.json().user.doubanUid).toBe(uid)
+
+    const duplicateUsername = await app.inject({
+      method: 'POST', url: '/api/community/auth/register',
+      payload: { username: 'shared_a', password: 'password123', displayName: '重复', doubanUid: uid },
+    })
+    expect(duplicateUsername.statusCode).toBe(409)
+    expect(duplicateUsername.json().error).toBe('网站账号已被占用')
+  })
+})

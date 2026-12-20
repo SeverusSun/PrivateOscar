@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Copy, Loader2 } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import RecoveryCodeCard from '@/components/RecoveryCodeCard'
 import { useCommunityAuth } from '@/lib/communityAuthContext'
 
 export default function RecoveryManageDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
@@ -39,32 +40,17 @@ export default function RecoveryManageDialog({ open, onOpenChange }: { open: boo
 
   return (
     <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{user?.recoveryCodeSet ? '重置恢复码' : '生成恢复码'}</DialogTitle>
           <DialogDescription>
-            恢复码用于在忘记密码时找回账号，无需邮箱。生成新恢复码后，旧的恢复码会立即失效。
+            恢复码用于在忘记密码或忘记网站账号时找回账号，无需邮箱。生成新恢复码后，旧的恢复码会立即失效。请先输入当前密码验证身份，再保存新生成的恢复码。
           </DialogDescription>
         </DialogHeader>
         {newCode ? (
           <div className="space-y-4">
-            <div className="flex items-center gap-2 rounded-lg border bg-muted/50 p-3">
-              <code className="flex-1 select-all break-all font-mono text-base font-semibold tracking-wide">{newCode}</code>
-              <Button
-                type="button" variant="outline" size="icon" aria-label="复制恢复码"
-                onClick={() => {
-                  navigator.clipboard.writeText(newCode)
-                    .then(() => toast.success('已复制恢复码'))
-                    .catch(() => toast.error('复制失败，请手动选中复制'))
-                }}
-              >
-                <Copy className="h-4 w-4" />
-              </Button>
-            </div>
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              新恢复码只显示这一次，请立即抄写或复制保存。登录会话保持有效。
-            </p>
-            <Button type="button" className="w-full" onClick={() => onOpenChange(false)}>我已保存</Button>
+            <RecoveryCodeCard code={newCode} extra="新恢复码只显示这一次，网站只保存其哈希，之后无法再次查看；登录会话保持有效。" />
+            <Button type="button" variant="destructive" className="w-full" onClick={() => onOpenChange(false)}>我已保存</Button>
           </div>
         ) : (
           <form className="space-y-4" onSubmit={submit}>
