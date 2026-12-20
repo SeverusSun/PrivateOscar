@@ -11,7 +11,7 @@ import { proxiedImage } from '@/lib/storage'
 import { resolvePerson, useCreditsLoader } from '@/lib/persons'
 import { embedJpegPictureId } from '@/lib/posterMeta'
 import { createSelectionSnapshot } from '@/lib/selection'
-import { dataUrlToBlob, type ExportDraft } from '@/lib/communityApi'
+import { communityApi, dataUrlToBlob, type ExportDraft } from '@/lib/communityApi'
 import { trackPosterExport } from '@/lib/communityEvents'
 import UploadPosterDialog from '@/components/UploadPosterDialog'
 import ExportSuccessDialog from '@/components/ExportSuccessDialog'
@@ -434,6 +434,13 @@ export default function PosterSection() {
       })
       setExportSuccessOpen(true)
       trackPosterExport(preview === 'grand' ? 'oscar' : 'nominations')
+      // 导出成功后把本次用到的自定义奖项上报到自定义库（不存在则新建，存在则使用量 +1；失败不影响导出）
+      const usedCustomAwards = activeAwards
+        .filter((award) => store.customAwards.some((custom) => custom.id === award.id))
+        .map((award) => award.name)
+      if (usedCustomAwards.length > 0) {
+        void communityApi.recordCustomLibraryUsage({ awards: usedCustomAwards }).catch(() => undefined)
+      }
       toast.success('海报已导出')
     } catch (e) {
       console.error(e)

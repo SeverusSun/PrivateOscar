@@ -22,6 +22,7 @@ model User {
   stickerWalls StickerWall[]
   stickerWallLikes StickerWallLike[]
   stickerContributions StickerContribution[]
+  customLibraryLikes CustomLibraryLike[]
 }
 
 model Session {
@@ -222,4 +223,32 @@ model StickerContribution {
   createdAt DateTime @default(now())
 
   @@index([stickerId, createdAt])
+}
+
+model CustomLibraryItem {
+  id        String   @id @default(uuid())
+  kind      String
+  name      String
+  nameKey   String
+  useCount  Int      @default(0)
+  likeCount Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  likes     CustomLibraryLike[]
+
+  @@unique([kind, nameKey])
+  @@index([kind, useCount])
+  @@index([kind, likeCount])
+  @@index([createdAt])
+}
+
+model CustomLibraryLike {
+  userId    String
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  itemId    String
+  item      CustomLibraryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  createdAt DateTime          @default(now())
+
+  @@id([userId, itemId])
+  @@index([itemId])
 }

@@ -7,12 +7,13 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog'
-import { communityApi, type CommunityPoster } from '@/lib/communityApi'
+import { communityApi, type CommunityPoster, type CustomLibraryItem } from '@/lib/communityApi'
 import { useCommunityAuth } from '@/lib/communityAuthContext'
 import CommunityRankings from '@/components/CommunityRankings'
 import CommunityAccountControls from '@/components/CommunityAccountControls'
 import StickerLibrary from '@/components/sticker/StickerLibrary'
 import WallGallery from '@/components/sticker/WallGallery'
+import CustomLibrary from '@/components/CustomLibrary'
 import { ALL_TOP_CATEGORIES, TOP_CATEGORY_GROUPS } from '@/data/topCategories'
 import type { PosterType } from '@/shared/selection'
 
@@ -29,7 +30,7 @@ function posterTypeLabel(type: PosterType): string {
 
 export default function CommunitySection() {
   const { user, openAuth } = useCommunityAuth()
-  const [view, setView] = useState<'posters' | 'rankings' | 'stickers'>('posters')
+  const [view, setView] = useState<'posters' | 'rankings' | 'stickers' | 'library'>('posters')
   const [posterType, setPosterType] = useState('')
   const [scope, setScope] = useState('')
   const [scopeYear, setScopeYear] = useState('')
@@ -37,6 +38,10 @@ export default function CommunitySection() {
   const [topGroup, setTopGroup] = useState('')
   const [topCategory, setTopCategory] = useState('')
   const [customCategory, setCustomCategory] = useState('')
+  const [customTopOptions, setCustomTopOptions] = useState<CustomLibraryItem[]>([])
+  const [customSearchInput, setCustomSearchInput] = useState('')
+  const [customSearchResults, setCustomSearchResults] = useState<CustomLibraryItem[]>([])
+  const [customSearching, setCustomSearching] = useState(false)
   const [ownerInput, setOwnerInput] = useState('')
   const [ownerQuery, setOwnerQuery] = useState('')
   const [mine, setMine] = useState(false)
@@ -89,6 +94,29 @@ export default function CommunitySection() {
     return () => { active = false }
   }, [scope])
 
+  useEffect(() => {
+    if (topGroup !== 'custom') { setCustomTopOptions([]); setCustomSearchResults([]); setCustomSearchInput(''); return }
+    let active = true
+    void communityApi.customLibrary({ kind: 'topCategory', sort: 'uses', limit: 20 })
+      .then((result) => { if (active) setCustomTopOptions(result.items) })
+      .catch(() => { if (active) setCustomTopOptions([]) })
+    return () => { active = false }
+  }, [topGroup])
+
+  async function searchCustomCategories() {
+    const query = customSearchInput.trim()
+    setCustomSearching(true)
+    try {
+      const result = await communityApi.customLibrary({ kind: 'topCategory', search: query || undefined, sort: 'uses', limit: 20 })
+      setCustomSearchResults(result.items)
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : '自定义类别搜索失败')
+      setCustomSearchResults([])
+    } finally {
+      setCustomSearching(false)
+    }
+  }
+
   function resetPage() { setPage(1) }
 
   async function toggleLike(poster: CommunityPoster) {
@@ -140,6 +168,7 @@ export default function CommunitySection() {
         <button className={`min-h-11 cursor-pointer border-b-2 px-4 text-sm font-medium transition ${view === 'posters' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`} onClick={() => setView('posters')} aria-pressed={view === 'posters'}>海报展示</button>
         <button className={`min-h-11 cursor-pointer border-b-2 px-4 text-sm font-medium transition ${view === 'rankings' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`} onClick={() => { setSelected(null); setView('rankings') }} aria-pressed={view === 'rankings'}>众人所评</button>
         <button className={`min-h-11 cursor-pointer border-b-2 px-4 text-sm font-medium transition ${view === 'stickers' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`} onClick={() => { setSelected(null); setView('stickers') }} aria-pressed={view === 'stickers'}>贴纸库</button>
+        <button className={`min-h-11 cursor-pointer border-b-2 px-4 text-sm font-medium transition ${view === 'library' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`} onClick={() => { setSelected(null); setView('library') }} aria-pressed={view === 'library'}>自定义库</button>
       </nav>
 
       <div className={view === 'posters' ? 'contents' : 'hidden'}>
@@ -157,7 +186,7 @@ export default function CommunitySection() {
             <div className="space-y-3">
               <div className="space-y-1.5">
                 <Label htmlFor="community-top-group">Top 大类</Label>
-                <select id="community-top-group" className={`${selectClass} w-full`} value={topGroup} onChange={(event) => { setTopGroup(event.target.value); setTopCategory(''); resetPage() }}>
+                <select id="community-top-group" className={`${selectClass} w-full`} value={topGroup} onChange={(event) => { setTopGroup(event.target.value); setTopCategory(''); setCustomCategory(''); resetPage() }}>
                   <option value="">全部大类</option>
                   {TOP_CATEGORY_GROUPS.map((incomingGroup) => <option key={incomingGroup.key} value={incomingGroup.key}>{incomingGroup.label}</option>)}
                   <option value="custom">自定义类别</option>
@@ -176,9 +205,43 @@ export default function CommunitySection() {
                 </div>
               )}
               {topGroup === 'custom' && (
-                <div className="space-y-1.5">
-                  <Label htmlFor="community-custom-category">自定义类别名称</Label>
-                  <Input id="community-custom-category" value={customCategory} onChange={(event) => { setCustomCategory(event.target.value); resetPage() }} placeholder="输入上传时使用的完整类别名" />
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="community-custom-category">自定义 Top 类别</Label>
+                    <select id="community-custom-category" className={`${selectClass} w-full`} value={customCategory} onChange={(event) => { setCustomCategory(event.target.value); resetPage() }}>
+                      <option value="">全部自定义类别</option>
+                      {customTopOptions.map((item) => (
+                        <option key={item.id} value={item.name}>{item.name}（使用量 {item.useCount}）</option>
+                      ))}
+                      {customCategory && !customTopOptions.some((item) => item.name === customCategory) && (
+                        <option value={customCategory}>{customCategory}</option>
+                      )}
+                    </select>
+                    <p className="text-xs text-muted-foreground">列出使用量前 20 的自定义 Top 类别；没有找到时可输入类别名称搜索。</p>
+                  </div>
+                  <form className="space-y-1.5" onSubmit={(event) => { event.preventDefault(); void searchCustomCategories() }}>
+                    <Label htmlFor="community-custom-category-search">搜索自定义类别名称</Label>
+                    <div className="flex gap-2">
+                      <Input id="community-custom-category-search" className="min-w-0 flex-1" value={customSearchInput} onChange={(event) => setCustomSearchInput(event.target.value)} placeholder="输入名称搜索自定义 Top 类别" maxLength={100} />
+                      <Button type="submit" variant="secondary" className="shrink-0" disabled={customSearching}>
+                        {customSearching && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}搜索
+                      </Button>
+                    </div>
+                  </form>
+                  {customSearchResults.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {customSearchResults.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className={`rounded border px-2.5 py-1 text-sm transition ${customCategory === item.name ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted'}`}
+                          onClick={() => { setCustomCategory(item.name); resetPage() }}
+                        >
+                          {item.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -304,6 +367,7 @@ export default function CommunitySection() {
       </div>
       {view === 'rankings' && <CommunityRankings />}
       {view === 'stickers' && <StickerLibrary />}
+      {view === 'library' && <CustomLibrary />}
     </div>
   )
 }

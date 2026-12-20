@@ -77,6 +77,18 @@ export interface CommunityWall {
   createdAt: string
 }
 
+export type CustomLibraryKind = 'award' | 'topCategory'
+
+export interface CustomLibraryItem {
+  id: string
+  kind: CustomLibraryKind
+  name: string
+  useCount: number
+  likeCount: number
+  likedByMe: boolean
+  createdAt: string
+}
+
 export interface StickerUploadMeta {
   blob: Blob
   pictureId: string
@@ -172,6 +184,16 @@ export const communityApi = {
   likeSticker: (pictureId: string, liked: boolean) =>
     request<{ liked: boolean; likeCount: number }>(`/stickers/${pictureId}/like`, { method: liked ? 'DELETE' : 'POST' }),
   deleteSticker: (pictureId: string) => request<{ ok: true }>(`/stickers/${pictureId}`, { method: 'DELETE' }),
+  customLibrary: (query: { kind?: CustomLibraryKind; search?: string; sort?: 'uses' | 'likes' | 'new'; limit?: number } = {}) => {
+    const params = new URLSearchParams()
+    for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== '') params.set(key, String(value))
+    const queryString = params.toString()
+    return request<{ items: CustomLibraryItem[] }>(`/custom-library${queryString ? `?${queryString}` : ''}`)
+  },
+  recordCustomLibraryUsage: (payload: { awards?: string[]; topCategory?: string | null }) =>
+    request<{ updated: number }>('/custom-library/usage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }),
+  likeCustomLibrary: (id: string, liked: boolean) =>
+    request<{ liked: boolean; likeCount: number }>(`/custom-library/${encodeURIComponent(id)}/like`, { method: liked ? 'DELETE' : 'POST' }),
   recordStickerUsage: (pictureIds: string[]) =>
     request<{ updated: number }>('/stickers/usage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pictureIds }) }),
   patchSticker: (pictureId: string, patch: { movieId?: string | null; movieTitle?: string | null; addTags?: string[] }) =>

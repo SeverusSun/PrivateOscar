@@ -20,6 +20,8 @@ import { config } from './config.js'
 import { prisma } from './db.js'
 import { createSession, currentUser, destroySession, requireAuth, serializeUser } from './auth.js'
 import { registerStickerRoutes } from './stickers.js'
+import { registerCustomLibraryRoutes } from './customLibrary.js'
+import { customNameKey, normalizeCustomName } from '../../app/src/shared/customLibrary.js'
 
 const credentialsSchema = z.object({
   username: z.string().trim().regex(/^[A-Za-z0-9_]{3,32}$/, '账号为 3–32 位字母、数字或下划线'),
@@ -288,6 +290,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(fastifyStatic, { root: config.uploadDir, prefix: '/api/community/media/', decorateReply: false })
 
   await registerStickerRoutes(app)
+  await registerCustomLibraryRoutes(app)
 
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof z.ZodError) {
@@ -453,13 +456,13 @@ export async function buildApp(): Promise<FastifyInstance> {
     const { mode } = parse(statsQuerySchema, request.query)
     const entryType = mode === 'oscars' ? 'winner' : 'top'
     const rows = await prisma.$queryRaw<AggregateRow[]>`
-      SELECT si.awardId, si.awardName, si.topCategoryKey, s.topCategoryName,
+      SELECT si.awardId, si.awardName, s.topCategoryKey, s.topCategoryName,
              si.movieId, si.movieTitle, MAX(si.movieDirectors) AS movieDirectors,
              MAX(si.doubanRating) AS doubanRating, si.personName, COUNT(*) AS count
       FROM SelectionItem AS si
       JOIN Selection AS s ON s.id = si.selectionId
       WHERE si.entryType = ${entryType}
-      GROUP BY si.awardId, si.awardName, si.topCategoryKey, s.topCategoryName,
+      GROUP BY si.awardId, si.awardName, s.topCategoryKey, s.topCategoryName,
                si.movieId, si.movieTitle, si.personName
     `
     const groups = new Map<string, {
@@ -475,17 +478,31 @@ export async function buildApp(): Promise<FastifyInstance> {
       }[]
     }>()
     for (const row of rows) {
-      const id = mode === 'oscars' ? row.awardId! : row.topCategoryKey!
-      const name = mode === 'oscars' ? row.awardName! : row.topCategoryName!
+      // 自定义奖项 / 自定义 Top 类别按归一化名称合并：不同时间创建、不同写法（大小写/空白）的同一自定义项只算一个分组。
+      const customAward = mode === 'oscars' && (row.awardId?.startsWith('custom-') ?? false)
+      const customTop = mode === 'top' && (row.topCategoryKey?.startsWith('custom:') ?? false)
+      const id = mode === 'oscars'
+        ? (customAward ? `custom-name:${customNameKey(row.awardName ?? '')}` : row.awardId!)
+        : (customTop ? `custom-name:${customNameKey(row.topCategoryName ?? '')}` : row.topCategoryKey!)
+      const name = mode === 'oscars'
+        ? (customAward ? normalizeCustomName(row.awardName ?? '') : row.awardName!)
+        : (customTop ? normalizeCustomName(row.topCategoryName ?? '') : row.topCategoryName!)
       if (!groups.has(id)) groups.set(id, { id, name, entries: [] })
-      groups.get(id)!.entries.push({
-        movieId: row.movieId,
-        title: row.movieTitle,
-        directors: row.movieDirectors ?? '',
-        doubanRating: row.doubanRating,
-        personName: row.personName,
-        count: Number(row.count),
-      })
+      // 同一自定义名称可能对应多个历史 id（例如改名前后或重复创建），合并分组时同一条电影词条计数相加，而不是保留多行。
+      const entries = groups.get(id)!.entries
+      const existing = entries.find((entry) => entry.movieId === row.movieId && entry.personName === row.personName)
+      if (existing) {
+        existing.count += Number(row.count)
+      } else {
+        entries.push({
+          movieId: row.movieId,
+          title: row.movieTitle,
+          directors: row.movieDirectors ?? '',
+          doubanRating: row.doubanRating,
+          personName: row.personName,
+          count: Number(row.count),
+        })
+      }
     }
     return {
       mode,

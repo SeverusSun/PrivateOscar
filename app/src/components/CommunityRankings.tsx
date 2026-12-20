@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight, Loader2, Medal, Trophy } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { communityApi, type SelectionStatsGroup } from '@/lib/communityApi'
+import { communityApi, type CustomLibraryItem, type SelectionStatsGroup } from '@/lib/communityApi'
+import { customNameKey } from '@/shared/customLibrary'
 import { useStore } from '@/store'
 import { AWARDS } from '@/data/awards'
 import { ALL_TOP_CATEGORIES, TOP_CATEGORY_GROUPS } from '@/data/topCategories'
@@ -16,6 +17,7 @@ export default function CommunityRankings() {
   const { movies } = useStore()
   const [mode, setMode] = useState<'oscars' | 'top'>('oscars')
   const [groups, setGroups] = useState<SelectionStatsGroup[]>([])
+  const [libraryItems, setLibraryItems] = useState<CustomLibraryItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   /** 大类折叠状态：奥斯卡「传统奖项」与 Top「类型」默认展开，其余默认折叠，key = `oscars:classic` / `top:genre` */
@@ -25,8 +27,13 @@ export default function CommunityRankings() {
     setLoading(true)
     setError('')
     try {
-      const result = await communityApi.selectionStats(mode)
-      setGroups(result.groups)
+      const [statsResult, libraryResult] = await Promise.all([
+        communityApi.selectionStats(mode),
+        communityApi.customLibrary({ kind: mode === 'oscars' ? 'award' : 'topCategory', sort: 'uses', limit: 20 })
+          .catch(() => ({ items: [] as CustomLibraryItem[] })),
+      ])
+      setGroups(statsResult.groups)
+      setLibraryItems(libraryResult.items)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '统计加载失败')
     } finally {
@@ -50,33 +57,41 @@ export default function CommunityRankings() {
       }),
     }))
     const byId = new Map(enrichedGroups.map((group) => [group.id, group]))
+    // 自定义奖项 / 自定义 Top 类别按归一化名称合并（id 形如 custom-name:<nameKey>），只按自定义库使用量前 20 展示。
+    const customEntries = (name: string) => byId.get(`custom-name:${customNameKey(name)}`)?.entries ?? []
+    const customGroups = libraryItems
+      .filter((item) => item.kind === (mode === 'oscars' ? 'award' : 'topCategory'))
+      .map((item) => ({
+        id: `custom-name:${customNameKey(item.name)}`,
+        name: item.name,
+        description: `使用量 ${item.useCount} 次 · 点赞 ${item.likeCount}`,
+        required: false,
+        entries: customEntries(item.name),
+      }))
     if (mode === 'oscars') {
       const builtIn = AWARDS.map((award) => ({
         id: award.id, name: award.name, description: award.description, required: award.required,
         entries: byId.get(award.id)?.entries ?? [],
       }))
-      const custom = enrichedGroups.filter((group) => !AWARDS.some((award) => award.id === group.id)).map((group) => ({ ...group, description: '', required: false }))
-      const all = [...builtIn, ...custom]
       const sections: StatsSection[] = [
-        { key: 'oscars:classic', label: '传统奖项', groups: all.filter((award) => award.required) },
-        { key: 'oscars:optional', label: '可选奖项', groups: all.filter((award) => !award.required) },
+        { key: 'oscars:classic', label: '传统奖项', groups: builtIn.filter((award) => award.required) },
+        { key: 'oscars:optional', label: '可选奖项', groups: builtIn.filter((award) => !award.required) },
       ]
+      if (customGroups.length > 0) sections.push({ key: 'oscars:custom', label: '自定义奖项', groups: customGroups })
       return sections.filter((section) => section.groups.length > 0)
     }
     const builtIn = ALL_TOP_CATEGORIES.map(([id, name]) => ({ id, name, description: '', required: false, entries: byId.get(id)?.entries ?? [] }))
-    const custom = enrichedGroups.filter((item) => !ALL_TOP_CATEGORIES.some(([id]) => id === item.id)).map((group) => ({ ...group, description: '', required: false }))
-    const all = [...builtIn, ...custom]
     const result: StatsSection[] = TOP_CATEGORY_GROUPS.map((definition) => {
       const ids = new Set<string>(definition.items.map(([id]) => id))
       return {
         key: `top:${definition.key}`,
         label: definition.label,
-        groups: all.filter((category) => ids.has(category.id)),
+        groups: builtIn.filter((category) => ids.has(category.id)),
       }
     }).filter((section) => section.groups.length > 0)
-    if (custom.length) result.push({ key: 'top:custom', label: '自定义类别', groups: custom })
+    if (customGroups.length > 0) result.push({ key: 'top:custom', label: '自定义类别', groups: customGroups })
     return result
-  }, [groups, mode, movies])
+  }, [groups, libraryItems, mode, movies])
 
   return (
     <section className="space-y-5">

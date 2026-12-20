@@ -19,6 +19,8 @@ import { OPTIONAL_AWARDS, ORDERED_OPTIONAL_AWARDS, REQUIRED_AWARDS } from '@/dat
 import { TBD_ID, type AwardDef, type Nomination, type PersonEntry } from '@/types'
 import { ALL_TOP_CATEGORIES, TOP_CATEGORY_GROUPS, TOP_DIRECTOR_NATIONALITY_GROUPS, movieMatchesTopCategory, topCategoryKind } from '@/data/topCategories'
 import { fetchMovieDirectors } from '@/lib/douban'
+import { communityApi, type CustomLibraryItem } from '@/lib/communityApi'
+import { customNameKey, normalizeCustomName } from '@/shared/customLibrary'
 import { StarDisplay, RATING_RANGES, USER_RATING_OPTIONS, type UserRatingKey } from './LibrarySection'
 
 /** 从影片的导演字段取出导演姓名（兼容旧数据里可能存的字符串数组） */
@@ -978,7 +980,54 @@ export default function AwardsSection() {
   const [customCategoryDraft, setCustomCategoryDraft] = useState(() =>
     ALL_TOP_CATEGORIES.some(([, name]) => name === topCategory) ? '' : topCategory,
   )
+  /** 自定义库：输入自定义奖项 / 自定义 Top 类别时先按归一化名称检索，命中已有项则直接选用 */
+  const [libraryAwards, setLibraryAwards] = useState<CustomLibraryItem[]>([])
+  const [libraryTopCategories, setLibraryTopCategories] = useState<CustomLibraryItem[]>([])
   const cardRefs = useRef(new Map<string, HTMLDivElement>())
+
+  useEffect(() => {
+    let active = true
+    void communityApi.customLibrary({ kind: 'award', sort: 'uses', limit: 100 })
+      .then((result) => { if (active) setLibraryAwards(result.items) })
+      .catch(() => undefined)
+    void communityApi.customLibrary({ kind: 'topCategory', sort: 'uses', limit: 100 })
+      .then((result) => { if (active) setLibraryTopCategories(result.items) })
+      .catch(() => undefined)
+    return () => { active = false }
+  }, [])
+
+  const customAwardLibraryMatches = useMemo(() => {
+    const key = customNameKey(customName)
+    if (!key) return []
+    return libraryAwards
+      .filter((item) => customNameKey(item.name).includes(key) && !customAwards.some((award) => customNameKey(award.name) === customNameKey(item.name)))
+      .slice(0, 6)
+  }, [customName, libraryAwards, customAwards])
+
+  const customCategoryLibraryMatches = useMemo(() => {
+    const raw = customCategoryDraft.trim()
+    if (!raw || ALL_TOP_CATEGORIES.some(([, name]) => name === raw)) return []
+    const key = customNameKey(raw)
+    return libraryTopCategories.filter((item) => customNameKey(item.name).includes(key)).slice(0, 6)
+  }, [customCategoryDraft, libraryTopCategories])
+
+  /** 添加自定义奖项：先在自定义库检索同名项（归一化后一致），命中则选用库里的规范名称 / 启用已有奖项，未命中才新建本地奖项 */
+  function addCustomAwardFromInput(forcedName?: string) {
+    const raw = (forcedName ?? customName).trim()
+    if (!raw) return
+    const key = customNameKey(raw)
+    const match = libraryAwards.find((item) => customNameKey(item.name) === key)
+    const name = match ? match.name : normalizeCustomName(raw)
+    const existingLocal = customAwards.find((award) => customNameKey(award.name) === key)
+    if (existingLocal) {
+      if (existingLocal.enabled === false) toggleCustomAward(existingLocal.id)
+      toast.success(`已选中自定义奖项「${existingLocal.name}」`)
+    } else {
+      addCustomAward(name)
+      if (match) toast.success(`已从自定义库选用「${name}」`)
+    }
+    setCustomName('')
+  }
 
   /** 当前是否已有 Top 评选结果（名次中选了影片） */
   const hasTopPicks = Object.values(topPicks).some((pick) => pick != null)
@@ -1014,10 +1063,13 @@ export default function AwardsSection() {
     setCustomCategoryDraft(ALL_TOP_CATEGORIES.some(([, name]) => name === topCategory) ? '' : topCategory)
   }
 
-  /** 应用自定义类别输入（回车或点「应用」时触发，同样走切换确认流程） */
-  function commitCustomCategory() {
-    const next = customCategoryDraft.trim()
-    if (!next) return
+  /** 应用自定义类别输入（回车或点「应用」时触发，同样走切换确认流程）；先在自定义库按归一化名称检索，命中则选用已有规范名称 */
+  function commitCustomCategory(forcedName?: string) {
+    const raw = (forcedName ?? customCategoryDraft).trim()
+    if (!raw) return
+    const key = customNameKey(raw)
+    const match = libraryTopCategories.find((item) => customNameKey(item.name) === key)
+    const next = match ? match.name : normalizeCustomName(raw)
     if (next === topCategory) {
       setCustomCategoryDraft(ALL_TOP_CATEGORIES.some(([, name]) => name === next) ? '' : next)
       return
@@ -1460,10 +1512,26 @@ export default function AwardsSection() {
                   }
                 }}
               />
-              <Button variant="outline" size="sm" onClick={commitCustomCategory} disabled={!customCategoryDraft.trim()}>
+              <Button variant="outline" size="sm" onClick={() => commitCustomCategory()} disabled={!customCategoryDraft.trim()}>
                 应用
               </Button>
             </div>
+            {customCategoryLibraryMatches.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="text-muted-foreground">自定义库中已有：</span>
+                {customCategoryLibraryMatches.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="rounded border px-2 py-0.5 transition hover:bg-muted"
+                    title={`使用量 ${item.useCount} 次 · 点赞 ${item.likeCount}`}
+                    onClick={() => setCustomCategoryDraft(item.name)}
+                  >
+                    {item.name}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1627,15 +1695,14 @@ export default function AwardsSection() {
             placeholder="自定义奖项名称（如：最佳群戏）"
             value={customName}
             onChange={(e) => setCustomName(e.target.value)}
-          />
-          <Button
-            variant="outline"
-            onClick={() => {
-              if (!customName.trim()) return
-              addCustomAward(customName.trim())
-              setCustomName('')
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                addCustomAwardFromInput()
+              }
             }}
-          >
+          />
+          <Button variant="outline" onClick={() => addCustomAwardFromInput()}>
             <PlusCircle className="mr-1.5 h-4 w-4" /> 添加奖项
           </Button>
           <Button
@@ -1656,6 +1723,22 @@ export default function AwardsSection() {
             <Trash2 className="mr-1.5 h-4 w-4" /> {confirmDeleteAll ? '真的吗？请再次点击' : '删除全部自定义奖项'}
           </Button>
         </div>
+        {customAwardLibraryMatches.length > 0 && (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="text-muted-foreground">自定义库中已有：</span>
+            {customAwardLibraryMatches.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="rounded border px-2 py-0.5 transition hover:bg-muted"
+                title={`使用量 ${item.useCount} 次 · 点赞 ${item.likeCount}`}
+                onClick={() => addCustomAwardFromInput(item.name)}
+              >
+                {item.name}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* 自定义奖项说明：下拉选择奖项 + 输入说明，实时保存 */}
         {customAwards.length > 0 && (

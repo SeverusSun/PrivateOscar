@@ -12,7 +12,7 @@ import { getCachedCredits, getCachedDirectorAvatar, resolvePerson, saveCachedDir
 import { fetchDirectorAvatar } from '@/lib/douban'
 import { embedJpegPictureId } from '@/lib/posterMeta'
 import { createSelectionSnapshot } from '@/lib/selection'
-import { dataUrlToBlob, type ExportDraft } from '@/lib/communityApi'
+import { communityApi, dataUrlToBlob, type ExportDraft } from '@/lib/communityApi'
 import { trackPosterExport } from '@/lib/communityEvents'
 import UploadPosterDialog from '@/components/UploadPosterDialog'
 import ExportSuccessDialog from '@/components/ExportSuccessDialog'
@@ -570,6 +570,10 @@ export default function TopSection() {
       // 4) 打开「导出成功」浮窗（支持作者/上传/分享），并记录一次 Top 导出（站点统计，失败不影响导出）
       setExportSuccessOpen(true)
       trackPosterExport('top')
+      // 导出成功后把自定义 Top 类别上报到自定义库（不存在则新建，存在则使用量 +1；失败不影响导出）
+      if (topCategoryKind(topCategory) === 'custom') {
+        void communityApi.recordCustomLibraryUsage({ topCategory }).catch(() => undefined)
+      }
       toast.success('榜单已导出')
     } catch (e) {
       console.error(e)
