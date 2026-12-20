@@ -437,7 +437,7 @@ export default function PosterSection() {
       // 导出成功后把本次用到的自定义奖项上报到自定义库（不存在则新建，存在则使用量 +1；失败不影响导出）
       const usedCustomAwards = activeAwards
         .filter((award) => store.customAwards.some((custom) => custom.id === award.id))
-        .map((award) => award.name)
+        .map((award) => ({ name: award.name, description: award.description }))
       if (usedCustomAwards.length > 0) {
         void communityApi.recordCustomLibraryUsage({ awards: usedCustomAwards }).catch(() => undefined)
       }

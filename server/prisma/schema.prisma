@@ -227,10 +227,11 @@ model StickerContribution {
 
 model CustomLibraryItem {
   id        String   @id @default(uuid())
-  kind      String
-  name      String
-  nameKey   String
-  useCount  Int      @default(0)
+  kind        String
+  name        String
+  nameKey     String
+  description String?
+  useCount    Int      @default(0)
   likeCount Int      @default(0)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

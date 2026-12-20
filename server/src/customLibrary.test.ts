@@ -56,7 +56,7 @@ async function recordUsage(payload: Record<string, unknown>) {
 async function listLibrary(query: string) {
   const response = await app.inject({ method: 'GET', url: `/api/community/custom-library?${query}` })
   expect(response.statusCode).toBe(200)
-  return response.json().items as { id: string; kind: string; name: string; useCount: number; likeCount: number; likedByMe: boolean; createdAt: string }[]
+  return response.json().items as { id: string; kind: string; name: string; description: string | null; useCount: number; likeCount: number; likedByMe: boolean; createdAt: string }[]
 }
 
 describe('custom library', () => {
@@ -77,6 +77,38 @@ describe('custom library', () => {
     expect((await recordUsage({})).statusCode).toBe(400)
     expect((await recordUsage({ awards: [] })).statusCode).toBe(400)
     expect((await recordUsage({ awards: ['x'.repeat(101)] })).statusCode).toBe(400)
+    expect((await recordUsage({ awards: [{ name: '最佳群戏', description: 'x'.repeat(501) }] })).statusCode).toBe(400)
+  })
+
+  it('stores an award description from first use and keeps or updates it on later uses', async () => {
+    const created = await recordUsage({ awards: [{ name: '最佳群戏', description: ' 群戏最出彩的片子 ' }] })
+    expect(created.statusCode).toBe(200)
+    expect(created.json()).toEqual({ updated: 1 })
+    let [item] = await listLibrary('kind=award')
+    expect(item).toMatchObject({ name: '最佳群戏', description: '群戏最出彩的片子', useCount: 1 })
+
+    // 同一批里名称重复只计一次，缺说明的重复项不会清掉已有说明
+    const duplicate = await recordUsage({ awards: ['最佳群戏', { name: ' 最佳群戏 ', description: '' }] })
+    expect(duplicate.json()).toEqual({ updated: 1 })
+    ;[item] = await listLibrary('kind=award')
+    expect(item).toMatchObject({ description: '群戏最出彩的片子', useCount: 2 })
+
+    // 未带说明（旧客户端或未填写）时保留已有说明
+    await recordUsage({ awards: ['最佳群戏'] })
+    ;[item] = await listLibrary('kind=award')
+    expect(item).toMatchObject({ description: '群戏最出彩的片子', useCount: 3 })
+
+    // 带新说明时同步更新
+    await recordUsage({ awards: [{ name: '最佳群戏', description: '更新后的说明' }] })
+    ;[item] = await listLibrary('kind=award')
+    expect(item).toMatchObject({ description: '更新后的说明', useCount: 4 })
+
+    // 没有说明的奖项与 Top 自定义类别保持 null
+    await recordUsage({ awards: ['最佳原创设定'], topCategory: '法国新浪潮' })
+    const noDesc = (await listLibrary('kind=award')).find((row) => row.name === '最佳原创设定')
+    expect(noDesc?.description).toBeNull()
+    const [top] = await listLibrary('kind=topCategory')
+    expect(top.description).toBeNull()
   })
 
   it('supports likes with login, is idempotent, and reports likedByMe', async () => {

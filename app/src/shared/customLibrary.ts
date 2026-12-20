@@ -5,6 +5,7 @@ export type CustomLibraryKind = (typeof CUSTOM_LIBRARY_KINDS)[number]
 
 export const CUSTOM_LIBRARY_LIMITS = {
   maxNameLength: 100,
+  maxDescriptionLength: 500,
   maxUsageAwards: 200,
   defaultLimit: 20,
   maxLimit: 100,
@@ -25,8 +26,20 @@ export const customNameSchema = z
   .transform((value) => normalizeCustomName(value))
   .pipe(z.string().min(1, '自定义名称不能为空').max(CUSTOM_LIBRARY_LIMITS.maxNameLength, `自定义名称最多 ${CUSTOM_LIBRARY_LIMITS.maxNameLength} 字`))
 
+/** 奖项说明：去首尾空白后最多 500 字；可省略，空字符串表示本次未提供说明。 */
+export const customDescriptionSchema = z
+  .string()
+  .transform((value) => value.trim())
+  .pipe(z.string().max(CUSTOM_LIBRARY_LIMITS.maxDescriptionLength, `奖项说明最多 ${CUSTOM_LIBRARY_LIMITS.maxDescriptionLength} 字`))
+
+/** 使用量上报项：兼容旧的纯名称字符串与带说明的对象。 */
+export const customAwardUsageSchema = z.union([
+  customNameSchema,
+  z.object({ name: customNameSchema, description: customDescriptionSchema.optional() }),
+])
+
 export const customLibraryUsageSchema = z.object({
-  awards: z.array(customNameSchema).max(CUSTOM_LIBRARY_LIMITS.maxUsageAwards).optional(),
+  awards: z.array(customAwardUsageSchema).max(CUSTOM_LIBRARY_LIMITS.maxUsageAwards).optional(),
   topCategory: customNameSchema.nullable().optional(),
 })
 
@@ -41,6 +54,7 @@ export interface CustomLibraryItemSummary {
   id: string
   kind: CustomLibraryKind
   name: string
+  description: string | null
   useCount: number
   likeCount: number
   likedByMe: boolean

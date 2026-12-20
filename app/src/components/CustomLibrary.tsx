@@ -144,6 +144,11 @@ export default function CustomLibrary() {
                   {item.kind === 'award' ? '自定义奖项' : '自定义 Top 类别'}
                 </Badge>
               </div>
+              {item.description && (
+                <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground">
+                  {item.description}
+                </p>
+              )}
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm text-muted-foreground">
                   使用量 <b className="font-mono text-[#1b4332]">{item.useCount}</b> 次

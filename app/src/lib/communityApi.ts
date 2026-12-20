@@ -83,6 +83,7 @@ export interface CustomLibraryItem {
   id: string
   kind: CustomLibraryKind
   name: string
+  description: string | null
   useCount: number
   likeCount: number
   likedByMe: boolean
@@ -190,7 +191,7 @@ export const communityApi = {
     const queryString = params.toString()
     return request<{ items: CustomLibraryItem[] }>(`/custom-library${queryString ? `?${queryString}` : ''}`)
   },
-  recordCustomLibraryUsage: (payload: { awards?: string[]; topCategory?: string | null }) =>
+  recordCustomLibraryUsage: (payload: { awards?: (string | { name: string; description?: string })[]; topCategory?: string | null }) =>
     request<{ updated: number }>('/custom-library/usage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }),
   likeCustomLibrary: (id: string, liked: boolean) =>
     request<{ liked: boolean; likeCount: number }>(`/custom-library/${encodeURIComponent(id)}/like`, { method: liked ? 'DELETE' : 'POST' }),

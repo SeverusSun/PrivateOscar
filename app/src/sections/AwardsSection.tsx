@@ -1755,6 +1755,7 @@ export default function AwardsSection() {
             <Input
               className="max-w-md"
               placeholder="自定义奖项说明（如：群戏最出彩的片子）"
+              maxLength={500}
               value={descAward?.description ?? ''}
               onChange={(e) => updateCustomAward(effectiveDescId, { description: e.target.value })}
             />
