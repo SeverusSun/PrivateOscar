@@ -107,6 +107,7 @@ export default function StickerLibrary() {
   }
 
   async function saveEdit() {
+    if (!user) { openAuth(); return }
     if (!selected) return
     if (newTags.length === 0 && !pendingMovie && !(movieQuery.trim() === '' && selected.movieId)) {
       toast.error('没有需要保存的修改')
@@ -283,11 +284,15 @@ export default function StickerLibrary() {
                 <Button variant="ghost" onClick={() => { void navigator.clipboard.writeText(selected.pictureId); toast.success('图片 UUID 已复制') }}>
                   <Copy className="mr-2 size-4" />复制 UUID
                 </Button>
-                {user && (
-                  <Button variant="secondary" onClick={() => setEditing((value) => !value)}>
-                    <Pencil className="mr-2 size-4" />{editing ? '收起编辑' : '编辑关联信息'}
-                  </Button>
-                )}
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    if (!user) { openAuth(); return }
+                    setEditing((value) => !value)
+                  }}
+                >
+                  <Pencil className="mr-2 size-4" />{editing ? '收起编辑' : '编辑关联信息'}
+                </Button>
                 {mine && user && (
                   <AlertDialog>
                     <AlertDialogTrigger asChild><Button variant="destructive"><Trash2 className="mr-2 size-4" />删除我的贴纸</Button></AlertDialogTrigger>
