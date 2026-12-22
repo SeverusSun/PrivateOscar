@@ -8,18 +8,44 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { useStore } from '@/store'
+import type { Profile } from '@/types'
 import { proxiedImage } from '@/lib/storage'
 import { fetchUser, parseUid, syncMovies, type SyncProgress } from '@/lib/douban'
 import CommunityAccountControls from '@/components/CommunityAccountControls'
 
 export default function SyncSection() {
-  const { profile, movies, setProfile, setMovies, resetAll } = useStore()
+  const { profile, movies, results, topPicks, applySyncedAccount, resetAll } = useStore()
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState<SyncProgress | null>(null)
   const [confirmReset, setConfirmReset] = useState(false)
+  const [pendingSwitch, setPendingSwitch] = useState<{ uid: string; profile: Profile } | null>(null)
   const [includeTv, setIncludeTv] = useState(() => localStorage.getItem('sync-include-tv') === '1')
+
+  const selectionCount = Object.keys(results).length + Object.keys(topPicks).length
+  const hasExistingData = !!profile || movies.length > 0 || selectionCount > 0
+
+  // 拉取与写入分离：只有完整同步成功后才原子地更新资料与影库，避免中途失败留下半套数据
+  async function commitSync(uid: string, nextProfile: Profile, switchingAccount: boolean) {
+    const list = await syncMovies(uid, setProgress, { includeTv })
+    applySyncedAccount(nextProfile, list, { clearSelections: switchingAccount })
+    toast.success(
+      switchingAccount && selectionCount > 0
+        ? `已切换账号并清空原评选与 Top 榜，同步完成，共 ${list.length} 条词条`
+        : `同步完成，共 ${list.length} 条词条`
+    )
+  }
 
   async function handleSync() {
     try {
@@ -27,11 +53,30 @@ export default function SyncSection() {
       setProgress({ phase: '正在解析账号…', done: 0, total: 0 })
       const uid = parseUid(input || profile?.uid || '')
       const p = await fetchUser(uid)
-      setProfile(p)
+      // 换了豆瓣账号（或此前没有账号但已有本地数据）时，先让用户确认会覆盖影库并清空旧评选
+      const switchingAccount = !profile || profile.uid !== p.uid
+      if (switchingAccount && hasExistingData) {
+        setPendingSwitch({ uid, profile: p })
+        setProgress(null)
+        return
+      }
       setProgress({ phase: '账号验证成功', done: 0, total: 0 })
-      const list = await syncMovies(uid, setProgress, { includeTv })
-      setMovies(list)
-      toast.success(`同步完成，共 ${list.length} 条词条`)
+      await commitSync(uid, p, switchingAccount)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '同步失败，请稍后重试')
+    } finally {
+      setBusy(false)
+      setProgress(null)
+    }
+  }
+
+  async function handleConfirmSwitch() {
+    const target = pendingSwitch
+    if (!target) return
+    setPendingSwitch(null)
+    try {
+      setBusy(true)
+      await commitSync(target.uid, target.profile, true)
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '同步失败，请稍后重试')
     } finally {
@@ -159,6 +204,25 @@ export default function SyncSection() {
           </div>
         </CardContent>
       </Card>
+
+      <AlertDialog open={!!pendingSwitch} onOpenChange={(open) => { if (!open) setPendingSwitch(null) }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              切换到豆瓣账号「{pendingSwitch?.profile.name ?? pendingSwitch?.uid}」？
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              当前数据属于{profile ? `「${profile.name}」` : '未绑定豆瓣账号的本地数据'}（影库 {movies.length} 部
+              {selectionCount > 0 ? `，已有 ${selectionCount} 项评选结果 / Top 榜选片` : ''}）。
+              继续同步会用新账号的影库覆盖当前影库，并清空全部奥斯卡评选结果与 Top 榜选片，操作无法恢复。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void handleConfirmSwitch()}>覆盖影库并清空旧评选</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

@@ -4,8 +4,8 @@ import { AWARDS } from '@/data/awards'
 import { defaultState, loadState, saveState, type AppState } from '@/lib/storage'
 
 interface StoreCtx extends AppState {
-  setProfile: (p: Profile | null) => void
-  setMovies: (m: MovieEntry[]) => void
+  /** 同步完成时原子地写入豆瓣资料与影库；切换账号时同时清空评选结果与 Top 榜选片 */
+  applySyncedAccount: (p: Profile, m: MovieEntry[], options?: { clearSelections?: boolean }) => void
   /** 手动同步：按 id 合并入库，跳过已存在的词条 */
   addMovies: (entries: MovieEntry[]) => void
   setYear: (y: number) => void
@@ -130,8 +130,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setAwardOrder: (ids) => setState((s) => ({ ...s, awardOrder: ids })),
       setCareer: (career) => setState((s) => ({ ...s, career, yearMode: career ? 'marked' : s.yearMode })),
       setYearMode: (yearMode) => setState((s) => ({ ...s, yearMode, career: yearMode === 'release' ? false : s.career })),
-      setProfile: (profile) => setState((s) => ({ ...s, profile })),
-      setMovies: (movies) => setState((s) => ({ ...s, movies })),
+      applySyncedAccount: (profile, movies, options) =>
+        setState((s) =>
+          options?.clearSelections
+            ? { ...s, profile, movies, results: {}, topPicks: {} }
+            : { ...s, profile, movies }
+        ),
       // 手动同步：按 id 合并入库，跳过已存在的词条
       addMovies: (entries) =>
         setState((s) => {
