@@ -2,10 +2,9 @@ import { Images } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import StickerGenerateCard from '@/components/sticker/StickerGenerateCard'
 import StickerWallCard from '@/components/sticker/StickerWallCard'
-import { useStickerWorkbench } from '@/sticker/workbench'
+import type { StickerWorkbench } from '@/sticker/workbench'
 
-export default function StickerWallSection() {
-  const workbench = useStickerWorkbench()
+export default function StickerWallSection({ workbench }: { workbench: StickerWorkbench }) {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4">

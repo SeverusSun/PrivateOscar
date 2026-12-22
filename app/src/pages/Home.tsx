@@ -7,6 +7,7 @@ import PosterSection from '@/sections/PosterSection'
 import TopSection from '@/sections/TopSection'
 import CommunitySection from '@/sections/CommunitySection'
 import StickerWallSection from '@/sections/StickerWallSection'
+import { useStickerWorkbench } from '@/sticker/workbench'
 import AboutSection from '@/sections/AboutSection'
 import AdminSection from '@/sections/AdminSection'
 import { useCommunityAuth } from '@/lib/communityAuthContext'
@@ -27,6 +28,8 @@ type TabId = string
 
 export default function Home() {
   const { user } = useCommunityAuth()
+  // 贴纸工作台提升到页面级，切换页签时不卸载截图、蒙版与推理引擎。
+  const stickerWorkbench = useStickerWorkbench()
   const tabs = user?.role === 'admin' ? [...TABS, { id: 'admin', label: '管理', icon: ShieldCheck }] : TABS
   const [menuOpen, setMenuOpen] = useState(false)
   const [tab, setTab] = useState<TabId>(() => {
@@ -115,7 +118,7 @@ export default function Home() {
         {tab === 'awards' && <AwardsSection />}
         {tab === 'poster' && <PosterSection />}
         {tab === 'top' && <TopSection />}
-        {tab === 'sticker' && <StickerWallSection />}
+        {tab === 'sticker' && <StickerWallSection workbench={stickerWorkbench} />}
         {tab === 'community' && <CommunitySection />}
         {tab === 'about' && <AboutSection />}
         {tab === 'admin' && <AdminSection />}

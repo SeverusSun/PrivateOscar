@@ -1,7 +1,24 @@
 /**
- * 贴纸工作台的本地持久化：截图原图放 IndexedDB，localStorage 只存轻量状态。
+ * 贴纸工作台的本地持久化：截图原图与工作状态放 IndexedDB，localStorage 只存轻量状态。
  * 一张 4K 截图约 2-6MB，localStorage 的 5MB 配额装不下批量导入的截图。
  */
+import type { StickerPoint } from './types'
+import type { SegmentResult } from './engine/protocol'
+import type { StickerOutline, StickerPng } from '@/lib/sticker/export'
+
+export type StoredShotState = {
+  width: number
+  height: number
+  status: 'queued' | 'encoding' | 'ready' | 'error'
+  encodeMs?: number
+  error?: string
+  points: StickerPoint[]
+  mask?: SegmentResult
+  segmentMs?: number
+  sticker?: StickerPng & { outline: StickerOutline }
+  pictureId?: string
+  uploaded?: boolean
+}
 
 const DB_NAME = 'po-sticker-db'
 const DB_VERSION = 1
@@ -36,7 +53,13 @@ async function withStore<T>(
   })
 }
 
-export type StoredShot = { id: string; name: string; blob: Blob; addedAt: number }
+export type StoredShot = {
+  id: string
+  name: string
+  blob: Blob
+  addedAt: number
+  state?: StoredShotState
+}
 
 export function putShot(shot: StoredShot): Promise<IDBValidKey> {
   return withStore('readwrite', (store) => store.put(shot))
