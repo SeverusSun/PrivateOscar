@@ -8,6 +8,13 @@ server {
         try_files $uri $uri/ /index.html;
     }
 
+    # 旧版 Nginx 的 mime.types 没有 .mjs，会把模块脚本当 application/octet-stream 返回，
+    # 浏览器会拒绝加载并报 Failed to fetch dynamically imported module。
+    location ~* \.mjs$ {
+        default_type application/javascript;
+        try_files $uri =404;
+    }
+
     location /api/community/ {
         proxy_pass http://127.0.0.1:3100;
         proxy_http_version 1.1;

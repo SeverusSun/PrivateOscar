@@ -53,6 +53,7 @@ npm prune --omit=dev
 
 - 更新后需执行 `npx prisma migrate deploy`（本次新增管理员角色、恢复码、站点事件聚合与访客去重表结构）。
 - 确认 `.wasm` 返回 `Content-Type: application/wasm`（新版 Nginx 的 mime.types 已包含；旧版需在 `http` 或 `server` 块显式声明 `types { application/wasm wasm; }`）。
+- 确认 `/ort/*.mjs` 返回 `Content-Type: application/javascript`（或 `text/javascript`）。旧版 Nginx 的 mime.types 没有 `mjs`，会按 `application/octet-stream` 返回，浏览器动态 import 会报 `Failed to fetch dynamically imported module: https://<域名>/ort/ort-wasm-simd-threaded.asyncify.mjs`，ONNX Runtime 随后报 `no available backend found. ERR: [wasm]`。可在服务器块加 `location ~* \.mjs$ { default_type application/javascript; try_files $uri =404; }`，或在 `/etc/nginx/mime.types` 的 `application/javascript` 行补上 `mjs`，然后 `nginx -t && systemctl reload nginx`。
 - 不要为 `/ort/` 或全站开启 `Cross-Origin-Opener-Policy` / `Cross-Origin-Embedder-Policy`。单线程 WASM 是默认路径，强制隔离头会牵动第三方豆瓣图片的 CORP，且多线程实测不可用。
 - 贴纸 PNG 单张上限 8 MB、贴纸画 JPEG 上限 12 MB；如需调整，同步修改 `app/src/shared/sticker.ts` 与 `server/src/stickers.ts` 中的限制。
 
