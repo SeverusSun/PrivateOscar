@@ -126,7 +126,7 @@ export default function Home() {
 
       <footer className="border-t py-6 text-center text-xs text-muted-foreground">
         <p>本地数据不会自动上传，主动上传的内容将公开展示 · 私人奥斯卡</p>
-        <p className="mt-1">
+        <p className="mt-1 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
           <a
             href="https://beian.miit.gov.cn/"
             target="_blank"
@@ -134,6 +134,14 @@ export default function Home() {
             className="transition-colors hover:text-foreground hover:underline"
           >
             豫ICP备2026061766号-1
+          </a>
+          <a
+            href="https://beian.mps.gov.cn/#/query/webSearch?code=44030002021449"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="transition-colors hover:text-foreground hover:underline"
+          >
+            粤公网安备44030002021449号
           </a>
         </p>
       </footer>
